@@ -12,7 +12,9 @@ import '../services/ai_job_service.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../theme/app_theme.dart';
 import '../widgets/category_tile.dart';
+import '../services/edit_service_rules_service.dart';
 import '../widgets/edit_service_option.dart';
+import '../widgets/no_edit_disclaimer.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/store_picker.dart';
 import '../widgets/token_balance_badge.dart';
@@ -59,6 +61,14 @@ class CreateScreenState extends State<CreateScreen> {
   /// and the order can only be paid once it has.
   bool _editService = true;
 
+  /// Set after a Generate tap on multicolour without jasa edit (required then).
+  bool _showEditError = false;
+
+  /// Aturan Jasa Edit from the admin (multicolour-only until loaded).
+  EditServiceRules _editRules = EditServiceRules.fallback;
+
+  bool get _editRequired => _editRules.requiredFor('PROMPT', _colorType);
+
   /// The store that will print the design — must be chosen before the
   /// prompt; the finished design then goes into the cart for this store.
   NearbyMerchant? _store;
@@ -75,6 +85,7 @@ class CreateScreenState extends State<CreateScreen> {
       final hasText = _controller.text.trim().isNotEmpty;
       if (hasText != _hasText) setState(() => _hasText = hasText);
     });
+    _loadEditRules();
     // Re-check a size as it's typed: clears "Wajib diisi" and flags one above the maximum.
     for (final c in [_lengthController, _widthController, _heightController]) {
       c.addListener(() => setState(() {}));
@@ -165,6 +176,17 @@ class CreateScreenState extends State<CreateScreen> {
     });
   }
 
+  Future<void> _loadEditRules() async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    try {
+      final rules = await EditServiceRulesService.fetch(token: token);
+      if (mounted) setState(() => _editRules = rules);
+    } catch (_) {
+      // Keep the fallback; the server checks the real rules anyway.
+    }
+  }
+
   Future<void> _generate() async {
     if (!_canGenerate || _generating) return;
     final store = _store!;
@@ -182,6 +204,19 @@ class CreateScreenState extends State<CreateScreen> {
       setState(() => _showColorError = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pilih jenis warna (Satu warna atau Multicolor) terlebih dahulu.')),
+      );
+      return;
+    }
+    // Aturan Jasa Edit: this colour type may require the store's editing.
+    if (_editRequired && !_editService) {
+      setState(() => _showEditError = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Cetak ${_colorType == 'MULTI' ? 'multicolor' : 'satu warna'} wajib memakai jasa edit. '
+            'Centang "Gunakan jasa edit" untuk melanjutkan.',
+          ),
+        ),
       );
       return;
     }
@@ -263,6 +298,7 @@ class CreateScreenState extends State<CreateScreen> {
         _showColorError = false;
         _colorType = null;
         _editService = true;
+        _showEditError = false;
         _pickedImages.clear();
         _pickedImageBytesList.clear();
       });
@@ -579,9 +615,12 @@ class CreateScreenState extends State<CreateScreen> {
           EditServiceOption(
             value: _editService,
             onChanged: (v) => setState(() => _editService = v),
+            required: _editRequired,
+            showError: _showEditError,
             description: 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Harga jasa edit ditentukan toko setelah '
                 'checkout — pesanan baru bisa dibayar setelah toko mengisi harganya.',
           ),
+          if (!_editService) const NoEditDisclaimer(),
                 ],
               ),
             ),

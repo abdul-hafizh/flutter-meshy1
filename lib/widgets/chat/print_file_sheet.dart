@@ -8,7 +8,9 @@ import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../../providers/auth_controller.dart';
 import '../../services/auth_service.dart' show ApiException;
+import '../../services/edit_service_rules_service.dart';
 import '../../services/print_file_service.dart';
+import '../no_edit_disclaimer.dart';
 import '../../theme/app_theme.dart';
 import '../edit_service_option.dart';
 import '../gradient_button.dart';
@@ -46,6 +48,16 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
   String? _material;
   int _quantity = 1;
   bool _editService = true;
+
+  /// Set after a send without jasa edit while the rules require it.
+  bool _showEditError = false;
+
+  /// Aturan Jasa Edit from the admin (multicolour-only until loaded).
+  EditServiceRules _editRules = EditServiceRules.fallback;
+
+  /// A .3mf counts as multicolour, any other file as single colour.
+  bool get _editRequired =>
+      _fileName != null && _editRules.requiredFor('PRINT_FILE', EditServiceRules.printFileColorType(_fileName));
   String? _fileName;
   Uint8List? _bytes;
   bool _picking = false;
@@ -60,6 +72,18 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
       _bytes = widget.initialBytes;
     }
     _loadMaterials();
+    _loadEditRules();
+  }
+
+  Future<void> _loadEditRules() async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    try {
+      final rules = await EditServiceRulesService.fetch(token: token);
+      if (mounted) setState(() => _editRules = rules);
+    } catch (_) {
+      // Keep the fallback; the server checks the real rules anyway.
+    }
   }
 
   @override
@@ -156,6 +180,13 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
     final bytes = _bytes;
     final name = _fileName;
     if (token == null || bytes == null || name == null) return;
+    if (_editRequired && !_editService) {
+      setState(() => _showEditError = true);
+      _toast(EditServiceRules.printFileColorType(name) == 'MULTI'
+          ? 'File 3MF (multicolor) wajib memakai jasa edit. Centang "Gunakan jasa edit" untuk melanjutkan.'
+          : 'File siap print wajib memakai jasa edit. Centang "Gunakan jasa edit" untuk melanjutkan.');
+      return;
+    }
     setState(() => _sending = true);
     try {
       final message = await PrintFileService.send(
@@ -329,9 +360,12 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
             EditServiceOption(
               value: _editService,
               onChanged: (v) => setState(() => _editService = v),
+              required: _editRequired,
+              showError: _showEditError,
               description: 'Toko akan mengedit file sesuai catatanmu dan menentukan harga jasa editnya saat membuat pesanan. '
                   'Kamu melihat total harganya di menu Pesanan — setuju lalu bayar, atau batalkan bila tidak setuju.',
             ),
+            if (!_editService) const NoEditDisclaimer(),
             const SizedBox(height: 14),
             GradientButton(
               label: _sending ? 'Mengirim...' : 'Kirim ke Toko',
