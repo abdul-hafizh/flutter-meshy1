@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import '../models/physical_order.dart' show ReturnDeduction;
 import 'api_client.dart';
 import 'api_config.dart';
 
@@ -15,7 +17,20 @@ class ReturnOptions {
   final int maxPhotos;
   final int windowDays;
 
-  const ReturnOptions({required this.reasons, this.noPhotoReason, this.maxPhotos = 5, this.windowDays = 7});
+  /// Days to send the item back once the store approves.
+  final int shipBackDays;
+
+  const ReturnOptions({required this.reasons, this.noPhotoReason, this.maxPhotos = 5, this.windowDays = 7, this.shipBackDays = 7});
+}
+
+/// What would come back to the customer (GET /orders/:id/return-preview):
+/// paid without shipping, minus the admin's cuts. Shipping is never refunded.
+class ReturnPreview {
+  final int paidAmount;
+  final List<ReturnDeduction> deductions;
+  final int refundAmount;
+
+  const ReturnPreview({required this.paidAmount, required this.deductions, required this.refundAmount});
 }
 
 /// A photo picked for a return request.
@@ -51,7 +66,49 @@ class OrderReturnService {
       noPhotoReason: data['NoPhotoReason']?.toString(),
       maxPhotos: data['MaxPhotos'] is int ? data['MaxPhotos'] as int : 5,
       windowDays: data['WindowDays'] is int ? data['WindowDays'] as int : 7,
+      shipBackDays: data['ShipBackDays'] is int ? data['ShipBackDays'] as int : 7,
     );
+  }
+
+  static Future<ReturnPreview> preview({required String token, required String orderId}) async {
+    http.Response res;
+    try {
+      res = await http
+          .get(_uri('/orders/$orderId/return-preview'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw ApiException('Tidak dapat terhubung ke server. Periksa koneksi kamu.');
+    }
+    final data = decodeApiResponse(res)['data'] as Map<String, dynamic>? ?? {};
+    int money(dynamic v) => double.tryParse('${v ?? ''}')?.round() ?? 0;
+    return ReturnPreview(
+      paidAmount: money(data['PaidAmount']),
+      deductions: ReturnDeduction.listFrom(data['Deductions']),
+      refundAmount: money(data['RefundAmount']),
+    );
+  }
+
+  /// The customer sent the item back: courier + resi.
+  static Future<String> shipBack({
+    required String token,
+    required String returnId,
+    required String courier,
+    required String trackingNumber,
+  }) async {
+    http.Response res;
+    try {
+      res = await http
+          .post(
+            _uri('/order-returns/$returnId/ship-back'),
+            headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+            body: jsonEncode({'Courier': courier.trim(), 'TrackingNumber': trackingNumber.trim()}),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw ApiException('Gagal menyimpan resi. Periksa koneksi kamu.');
+    }
+    final decoded = decodeApiResponse(res, fallbackMessage: 'Gagal menyimpan resi pengembalian.');
+    return decoded['message']?.toString() ?? 'Resi pengembalian tersimpan';
   }
 
   static Future<String> submit({

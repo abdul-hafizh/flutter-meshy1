@@ -297,8 +297,40 @@ extension OrderTabLabel on OrderTab {
       };
 }
 
+/// One cut from the refund (biaya layanan, pajak, biaya penanganan retur…).
+class ReturnDeduction {
+  final String label;
+  final int amount;
+
+  const ReturnDeduction({required this.label, required this.amount});
+
+  static List<ReturnDeduction> listFrom(dynamic raw) => (raw as List<dynamic>? ?? [])
+      .whereType<Map<String, dynamic>>()
+      .map((e) => ReturnDeduction(label: e['Label']?.toString() ?? '-', amount: _money(e['Amount'])))
+      .toList();
+}
+
+int _money(dynamic v) => double.tryParse('${v ?? ''}')?.round() ?? 0;
+
+/// Where the customer sends a returned item (the store's address).
+class ReturnAddress {
+  final String name;
+  final String? phone;
+  final String address;
+
+  const ReturnAddress({required this.name, this.phone, required this.address});
+
+  static ReturnAddress? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final address = json['Address']?.toString() ?? '';
+    if (address.isEmpty) return null;
+    return ReturnAddress(name: json['Name']?.toString() ?? 'Toko', phone: json['Phone']?.toString(), address: address);
+  }
+}
+
 /// Pengembalian the customer asked for on an order (one per order).
-/// [status]: REQUESTED → APPROVED / REJECTED → REFUNDED.
+/// [status]: REQUESTED → APPROVED → ITEM_SHIPPED → ITEM_RECEIVED → REFUNDED
+/// (or REJECTED). Without a parcel back: REQUESTED → APPROVED → REFUNDED.
 class OrderReturnInfo {
   final String id;
   final String status;
@@ -312,6 +344,21 @@ class OrderReturnInfo {
   final DateTime? createdAt;
   final DateTime? refundedAt;
 
+  /// Paid for the order without shipping, before the cuts.
+  final int paidAmount;
+  final List<ReturnDeduction> deductions;
+
+  /// The customer sends the item back (own courier, own cost).
+  final bool shippingRequired;
+  final String? returnCourier;
+  final String? returnTrackingNumber;
+  final DateTime? returnShippedAt;
+  final DateTime? itemReceivedAt;
+
+  /// Last day to send the item back once approved.
+  final DateTime? shipBackDeadline;
+  final ReturnAddress? returnAddress;
+
   const OrderReturnInfo({
     required this.id,
     required this.status,
@@ -324,7 +371,19 @@ class OrderReturnInfo {
     this.imageIds = const [],
     this.createdAt,
     this.refundedAt,
+    this.paidAmount = 0,
+    this.deductions = const [],
+    this.shippingRequired = false,
+    this.returnCourier,
+    this.returnTrackingNumber,
+    this.returnShippedAt,
+    this.itemReceivedAt,
+    this.shipBackDeadline,
+    this.returnAddress,
   });
+
+  /// Approved and waiting for the customer's resi.
+  bool get awaitingShipBack => status == 'APPROVED' && shippingRequired;
 
   factory OrderReturnInfo.fromJson(Map<String, dynamic> json) => OrderReturnInfo(
         id: json['Id']?.toString() ?? '',
@@ -343,12 +402,23 @@ class OrderReturnInfo {
             .toList(),
         createdAt: DateTime.tryParse(json['CreatedAt']?.toString() ?? '')?.toLocal(),
         refundedAt: DateTime.tryParse(json['RefundedAt']?.toString() ?? '')?.toLocal(),
+        paidAmount: _money(json['ItemAmount'] ?? (json['RefundBreakdown'] is Map ? json['RefundBreakdown']['PaidAmount'] : null)),
+        deductions: json['RefundBreakdown'] is Map ? ReturnDeduction.listFrom(json['RefundBreakdown']['Deductions']) : const [],
+        shippingRequired: json['ReturnShippingRequired'] == true,
+        returnCourier: json['ReturnCourier']?.toString(),
+        returnTrackingNumber: json['ReturnTrackingNumber']?.toString(),
+        returnShippedAt: DateTime.tryParse(json['ReturnShippedAt']?.toString() ?? '')?.toLocal(),
+        itemReceivedAt: DateTime.tryParse(json['ItemReceivedAt']?.toString() ?? '')?.toLocal(),
+        shipBackDeadline: DateTime.tryParse(json['ShipBackDeadline']?.toString() ?? '')?.toLocal(),
+        returnAddress: ReturnAddress.fromJson(json['ReturnAddress']),
       );
 
   String get label =>
       statusLabel ??
       switch (status) {
-        'APPROVED' => 'Disetujui — Menunggu Pengembalian Dana',
+        'APPROVED' => shippingRequired ? 'Disetujui — Menunggu Barang Dikirim Balik' : 'Disetujui — Menunggu Pengembalian Dana',
+        'ITEM_SHIPPED' => 'Barang Dikirim Balik — Menunggu Diterima Toko',
+        'ITEM_RECEIVED' => 'Barang Diterima Toko — Menunggu Pengembalian Dana',
         'REJECTED' => 'Ditolak',
         'REFUNDED' => 'Dana Dikembalikan',
         _ => 'Menunggu Persetujuan Toko',
@@ -441,9 +511,17 @@ class PhysicalOrder {
   /// Pengembalian on this order (null = none asked).
   final OrderReturnInfo? returnInfo;
 
-  /// The order detail says "Ajukan Pengembalian" is allowed now (paid, sent,
-  /// within the window after completion, not asked before).
+  /// The order detail says "Ajukan Pengembalian" is allowed now (paid, the
+  /// parcel has arrived, within the window after completion, not asked before).
   final bool canRequestReturn;
+
+  /// The rating form is allowed now: the parcel has arrived (Biteship DELIVERED,
+  /// or a store pickup collected) and the order isn't rated yet.
+  final bool canRate;
+
+  /// "Pesanan Diterima" can be pressed: the parcel arrived (Biteship DELIVERED)
+  /// or, for a store pickup, the store marked it ready to collect.
+  final bool canConfirmReceipt;
 
   /// Last moment to ask for a return on a completed order (null = no deadline shown).
   final DateTime? returnDeadline;
@@ -492,6 +570,8 @@ class PhysicalOrder {
     this.autoCompleteAt,
     this.returnInfo,
     this.canRequestReturn = false,
+    this.canRate = false,
+    this.canConfirmReceipt = false,
     this.returnDeadline,
     this.promoDiscountAmount = 0,
     this.promoTitle,
@@ -521,6 +601,8 @@ class PhysicalOrder {
       autoCompleteAt: DateTime.tryParse(json['AutoCompleteAt']?.toString() ?? '')?.toLocal(),
       returnInfo: json['Return'] is Map<String, dynamic> ? OrderReturnInfo.fromJson(json['Return'] as Map<String, dynamic>) : null,
       canRequestReturn: json['CanRequestReturn'] == true,
+      canRate: json['CanRate'] == true,
+      canConfirmReceipt: json['CanConfirmReceipt'] == true,
       returnDeadline: DateTime.tryParse(json['ReturnDeadline']?.toString() ?? '')?.toLocal(),
       merchant: json['Merchant'] is Map<String, dynamic> ? OrderMerchantInfo.fromJson(json['Merchant'] as Map<String, dynamic>) : null,
       items: (json['Items'] as List<dynamic>? ?? []).map((e) => PhysicalOrderItem.fromJson(e as Map<String, dynamic>)).toList(),

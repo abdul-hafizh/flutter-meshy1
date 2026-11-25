@@ -40,9 +40,15 @@ double? _toDouble(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?
 /// "± 12,5 gram" / "± 1,7 kg" — the backend's estimate (AIModel.Weight), null when unknown.
 String? formatGramEstimate(double? grams) {
   if (grams == null || grams <= 0) return null;
-  if (grams >= 1000) return '± ${_oneDecimal(grams / 1000)} kg';
-  final rounded = grams >= 10 ? grams.round().toString() : _oneDecimal(grams);
-  return '± $rounded gram';
+  return '± ${formatGrams2(grams)} gram';
+}
+
+/// 23.4 → "23,40", 1234.5 → "1.234,50" (two decimals, Indonesian separators).
+String formatGrams2(double grams) {
+  final fixed = ((grams * 100).round() / 100).toStringAsFixed(2);
+  final parts = fixed.split('.');
+  final whole = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
+  return '$whole,${parts[1]}';
 }
 
 /// 14.5 → "14,5", 20.0 → "20".

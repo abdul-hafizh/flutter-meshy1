@@ -239,6 +239,19 @@ class _OrderDetailViewState extends State<OrderDetailView> {
     if (sent == true && mounted) await _load();
   }
 
+  /// Approved return: the customer enters the courier and resi of the parcel back.
+  Future<void> _openShipBack() async {
+    final r = _order?.returnInfo;
+    final token = _token;
+    if (r == null || token == null) return;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ShipBackSheet(token: token, returnId: r.id),
+    );
+    if (saved == true && mounted) await _load();
+  }
+
   Future<void> _openInvoice() async {
     final token = _token;
     final order = _order;
@@ -396,7 +409,7 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                             ),
                             if (order.returnInfo != null || order.canRequestReturn) ...[
                               const SizedBox(height: 14),
-                              _ReturnSection(order: order, token: _token, onRequest: _openReturnForm),
+                              _ReturnSection(order: order, token: _token, onRequest: _openReturnForm, onShipBack: _openShipBack),
                             ],
                             if (order.statusHistories.isNotEmpty) ...[
                               const SizedBox(height: 22),
@@ -520,8 +533,9 @@ class _ReturnSection extends StatelessWidget {
   final PhysicalOrder order;
   final String? token;
   final VoidCallback onRequest;
+  final VoidCallback onShipBack;
 
-  const _ReturnSection({required this.order, required this.token, required this.onRequest});
+  const _ReturnSection({required this.order, required this.token, required this.onRequest, required this.onShipBack});
 
   static String _date(DateTime d) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -531,8 +545,17 @@ class _ReturnSection extends StatelessWidget {
   Color _statusColor(String status) => switch (status) {
         'REFUNDED' => AppColors.success,
         'REJECTED' => const Color(0xFFE0453A),
-        'APPROVED' => AppColors.info,
+        'APPROVED' || 'ITEM_SHIPPED' || 'ITEM_RECEIVED' => AppColors.info,
         _ => AppColors.orangeDeep,
+      };
+
+  static String _badge(OrderReturnInfo r) => switch (r.status) {
+        'REQUESTED' => 'Menunggu Toko',
+        'APPROVED' => r.shippingRequired ? 'Kirim Balik' : 'Disetujui',
+        'ITEM_SHIPPED' => 'Dikirim Balik',
+        'ITEM_RECEIVED' => 'Diterima Toko',
+        'REJECTED' => 'Ditolak',
+        _ => 'Selesai',
       };
 
   @override
@@ -582,10 +605,7 @@ class _ReturnSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                child: Text(
-                  switch (r.status) { 'REQUESTED' => 'Menunggu Toko', 'APPROVED' => 'Disetujui', 'REJECTED' => 'Ditolak', _ => 'Selesai' },
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
-                ),
+                child: Text(_badge(r), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
               ),
             ],
           ),
@@ -628,14 +648,36 @@ class _ReturnSection extends StatelessWidget {
             const SizedBox(height: 4),
             Text('Catatan Petope: ${r.adminNote}', style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
           ],
-          if (r.refundAmount > 0 && r.status != 'REJECTED') ...[
+          if (r.awaitingShipBack) ...[
+            const SizedBox(height: 10),
+            _ShipBackInfo(r: r, onShipBack: onShipBack, date: _date),
+          ],
+          if (r.returnTrackingNumber != null && r.returnTrackingNumber!.isNotEmpty) ...[
             const SizedBox(height: 8),
+            Text(
+              'Dikirim balik: ${r.returnCourier ?? '-'} · resi ${r.returnTrackingNumber}'
+              '${r.returnShippedAt != null ? ' (${_date(r.returnShippedAt!)})' : ''}',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
+            ),
+            if (r.itemReceivedAt != null)
+              Text('Diterima toko ${_date(r.itemReceivedAt!)}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ],
+          if (r.refundAmount > 0 && r.status != 'REJECTED') ...[
+            const SizedBox(height: 10),
+            if (r.deductions.isNotEmpty) ...[
+              _MoneyRow('Dibayar (tanpa ongkir)', rupiahLabel(r.paidAmount)),
+              for (final d in r.deductions) _MoneyRow(d.label, '− ${rupiahLabel(d.amount)}'),
+              const SizedBox(height: 2),
+            ],
             Text(
               r.status == 'REFUNDED'
                   ? 'Dana ${rupiahLabel(r.refundAmount)} sudah dikembalikan${r.refundedAt != null ? ' pada ${_date(r.refundedAt!)}' : ''}.'
-                  : 'Dana yang dikembalikan bila disetujui: ${rupiahLabel(r.refundAmount)}',
+                  : r.shippingRequired && r.status != 'ITEM_RECEIVED'
+                      ? 'Dana dikembalikan setelah toko menerima barang: ${rupiahLabel(r.refundAmount)}'
+                      : 'Dana yang dikembalikan: ${rupiahLabel(r.refundAmount)}',
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
             ),
+            const Text('Ongkos kirim pesanan tidak dikembalikan.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
           ],
         ],
       ),
@@ -1272,8 +1314,25 @@ class _ActionArea extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _ShipmentCard(shipment: shipment),
-        if (!isCompleted && !order.isInReturn) ...[
+        // Courier: once Biteship says DELIVERED. Store pickup: once marked ready — pressed when collecting.
+        if (!isCompleted && !order.isInReturn && !order.canConfirmReceipt) ...[
+          const SizedBox(height: 10),
+          Text(
+            shipment?.isPickup == true
+                ? 'Tombol Pesanan Diterima muncul setelah toko menandai pesanan siap diambil.'
+                : 'Tombol Pesanan Diterima muncul setelah paket sampai.',
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+        ],
+        if (!isCompleted && !order.isInReturn && order.canConfirmReceipt) ...[
           const SizedBox(height: 14),
+          if (shipment?.isPickup == true) ...[
+            const Text(
+              'Pesanan siap diambil di toko. Tekan Pesanan Diterima setelah barang kamu ambil.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 8),
+          ],
           GradientButton(
             label: confirmingReceipt ? 'Memproses...' : 'Pesanan Diterima',
             icon: Icons.check_circle_outline_rounded,
@@ -1296,7 +1355,8 @@ class _ActionArea extends StatelessWidget {
             ),
           ],
         ],
-        if (order.status?.isCompleted == true && order.rating == null) ...[
+        // Only once the parcel has arrived (the backend decides: Biteship DELIVERED / pickup collected).
+        if (order.canRate && order.rating == null) ...[
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(16),
@@ -1449,4 +1509,164 @@ String _autoCompleteDate(DateTime dt) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   String two(int n) => n.toString().padLeft(2, '0');
   return '${two(dt.day)} ${months[dt.month - 1]} ${dt.year}, ${two(dt.hour)}.${two(dt.minute)}';
+}
+
+/// One line of the refund breakdown.
+class _MoneyRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _MoneyRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+          const SizedBox(width: 8),
+          Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Approved return waiting for the parcel back: the store's address, the
+/// deadline, who pays the shipping, and the "Isi Resi Pengembalian" button.
+class _ShipBackInfo extends StatelessWidget {
+  final OrderReturnInfo r;
+  final VoidCallback onShipBack;
+  final String Function(DateTime) date;
+
+  const _ShipBackInfo({required this.r, required this.onShipBack, required this.date});
+
+  @override
+  Widget build(BuildContext context) {
+    final a = r.returnAddress;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.info.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Kirim balik barang ke toko', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          const SizedBox(height: 6),
+          if (a != null) ...[
+            Text(a.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            if (a.phone != null && a.phone!.isNotEmpty) Text(a.phone!, style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
+            Text(a.address, style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
+          ] else
+            const Text('Alamat toko belum tersedia — hubungi toko lewat chat.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          const SizedBox(height: 8),
+          Text(
+            'Kemas barang dengan aman, kirim lewat kurir pilihanmu (ongkir ditanggung pembeli)'
+            '${r.shipBackDeadline != null ? ' sebelum ${date(r.shipBackDeadline!)}' : ''}, lalu isi nomor resinya.',
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: onShipBack,
+              icon: const Icon(Icons.local_shipping_outlined, size: 18),
+              label: const Text('Isi Resi Pengembalian'),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Courier + resi of the parcel sent back. Pops true once saved.
+class _ShipBackSheet extends StatefulWidget {
+  final String token;
+  final String returnId;
+
+  const _ShipBackSheet({required this.token, required this.returnId});
+
+  @override
+  State<_ShipBackSheet> createState() => _ShipBackSheetState();
+}
+
+class _ShipBackSheetState extends State<_ShipBackSheet> {
+  final _courier = TextEditingController();
+  final _resi = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _courier.dispose();
+    _resi.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final courier = _courier.text.trim();
+    final resi = _resi.text.trim();
+    if (courier.length < 2) return setState(() => _error = 'Isi nama kurir (misalnya JNE, J&T, SiCepat).');
+    if (resi.length < 4) return setState(() => _error = 'Isi nomor resi pengiriman.');
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final message = await OrderReturnService.shipBack(token: widget.token, returnId: widget.returnId, courier: courier, trackingNumber: resi);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Gagal menyimpan resi. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  InputDecoration _decoration(String label, String hint) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        filled: true,
+        fillColor: AppColors.surface,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Resi Pengembalian', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          const SizedBox(height: 4),
+          const Text(
+            'Isi setelah paket diserahkan ke kurir. Toko akan mengonfirmasi saat barang sampai.',
+            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 14),
+          TextField(controller: _courier, textCapitalization: TextCapitalization.characters, decoration: _decoration('Kurir', 'JNE, J&T, SiCepat, …')),
+          const SizedBox(height: 10),
+          TextField(controller: _resi, textCapitalization: TextCapitalization.characters, decoration: _decoration('Nomor resi', 'Contoh: JNE1234567890')),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(_error!, style: const TextStyle(fontSize: 12.5, color: Color(0xFFE0453A), fontWeight: FontWeight.w600)),
+          ],
+          const SizedBox(height: 16),
+          GradientButton(label: _saving ? 'Menyimpan...' : 'Simpan Resi', icon: Icons.check_rounded, onPressed: _saving ? null : _save),
+        ],
+      ),
+    );
+  }
 }

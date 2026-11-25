@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/ai_job.dart' show formatGrams2;
 import '../models/cart.dart';
 import '../providers/auth_controller.dart';
 import '../providers/cart_controller.dart';
@@ -140,7 +141,7 @@ class _DesignCartSheetState extends State<_DesignCartSheet> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${options.name}\nDicetak oleh ${options.storeName} · estimasi ± ${options.weightGrams.round()} g',
+                        '${options.name}\nDicetak oleh ${options.storeName} · estimasi ± ${formatGrams2(options.weightGrams)} g',
                         style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
                       ),
                       const SizedBox(height: 16),

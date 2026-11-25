@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/ai_job.dart' show formatGrams2;
 import '../../models/cart.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/cart_controller.dart';
@@ -512,7 +513,7 @@ class _CartLineTile extends StatelessWidget {
                     Text(
                       [
                         if (design.materialName != null) 'Material ${design.materialName}',
-                        if (design.weightGrams != null) '± ${design.weightGrams!.round()} g',
+                        if (design.weightGrams != null) '± ${formatGrams2(design.weightGrams!)} g',
                       ].join(' · '),
                       style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),

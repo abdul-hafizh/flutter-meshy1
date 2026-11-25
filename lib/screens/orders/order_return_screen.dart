@@ -7,6 +7,7 @@ import '../../providers/auth_controller.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/order_return_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
 import '../../widgets/gradient_button.dart';
 
 /// "Ajukan Pengembalian": reason, what went wrong and photos of the item.
@@ -23,6 +24,7 @@ class OrderReturnScreen extends StatefulWidget {
 class _OrderReturnScreenState extends State<OrderReturnScreen> {
   final _description = TextEditingController();
   ReturnOptions? _options;
+  ReturnPreview? _preview;
   String? _loadError;
   String? _reason;
   final List<ReturnPhoto> _photos = [];
@@ -49,7 +51,19 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
     setState(() => _loadError = null);
     try {
       final options = await OrderReturnService.options(token: token);
-      if (mounted) setState(() => _options = options);
+      // The money back is shown when available; the form works without it.
+      ReturnPreview? preview;
+      try {
+        preview = await OrderReturnService.preview(token: token, orderId: widget.order.id);
+      } catch (_) {
+        preview = null;
+      }
+      if (mounted) {
+        setState(() {
+          _options = options;
+          _preview = preview;
+        });
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _loadError = e.message);
     } catch (_) {
@@ -156,9 +170,15 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Toko akan meninjau pengajuanmu. Jika disetujui, dana dikembalikan oleh tim Petope. '
-                  'Pengembalian bisa diajukan sampai ${options.windowDays} hari setelah pesanan selesai.',
+                  'Toko akan meninjau pengajuanmu. Pengembalian bisa diajukan sampai ${options.windowDays} hari setelah pesanan selesai.',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                _ReturnPolicyCard(
+                  preview: _preview,
+                  shipBackDays: options.shipBackDays,
+                  // "Barang tidak diterima": nothing to send back.
+                  shipBack: !_photoOptional,
                 ),
                 const SizedBox(height: 18),
                 const Text('Alasan', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
@@ -266,6 +286,70 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// The money back and what the customer has to do: shipping isn't refunded,
+/// the admin's cuts, and — unless the parcel never came — sending the item
+/// back at their own cost once the store approves.
+class _ReturnPolicyCard extends StatelessWidget {
+  final ReturnPreview? preview;
+  final int shipBackDays;
+  final bool shipBack;
+
+  const _ReturnPolicyCard({required this.preview, required this.shipBackDays, required this.shipBack});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = preview;
+    const label = TextStyle(fontSize: 12.5, color: AppColors.textSecondary);
+    const value = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary);
+    Widget row(String l, String v, {TextStyle? style}) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(l, style: style ?? label)),
+              const SizedBox(width: 8),
+              Text(v, style: style ?? value),
+            ],
+          ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.purple.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Dana yang dikembalikan', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          if (p != null) ...[
+            const SizedBox(height: 4),
+            row('Dibayar (tanpa ongkir)', rupiahLabel(p.paidAmount)),
+            for (final d in p.deductions) row(d.label, '− ${rupiahLabel(d.amount)}'),
+            const Divider(height: 16),
+            row(
+              'Perkiraan dana kembali',
+              rupiahLabel(p.refundAmount),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.purple),
+            ),
+          ],
+          const SizedBox(height: 8),
+          const Text('• Ongkos kirim pesanan tidak dikembalikan.', style: label),
+          if (shipBack) ...[
+            Text(
+              '• Jika disetujui, kirim balik barang ke alamat toko dalam $shipBackDays hari. Ongkos kirim balik ditanggung pembeli.',
+              style: label,
+            ),
+            const Text('• Dana dikembalikan setelah toko menerima barangnya.', style: label),
+          ] else
+            const Text('• Untuk barang yang tidak diterima, tidak perlu mengirim balik barang.', style: label),
+        ],
+      ),
     );
   }
 }
