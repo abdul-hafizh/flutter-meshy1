@@ -78,12 +78,9 @@ class Product {
 
   String get ratingLabel => hasRating ? '${avgRating!.toStringAsFixed(1).replaceAll('.0', '')} ($ratingCount)' : 'Belum ada rating';
 
-  /// "350 g terjual" / "2.3k g terjual" / "1.2Jt g terjual"; units when no
-  /// weight is known; null = not sold yet.
-  String? get soldLabel {
-    if (soldGrams > 0) return '${shortGrams(soldGrams)} terjual';
-    return soldUnits > 0 ? '$soldUnits terjual' : null;
-  }
+  /// Units sold (the product rating shows quantity, not grams — the store
+  /// card shows grams): "12 terjual" / "1.2rb terjual"; null = not sold yet.
+  String? get soldLabel => soldUnits > 0 ? '${shortCount(soldUnits)} terjual' : null;
 
   /// The price with PPN included — what the customer sees.
   String get priceLabel {
