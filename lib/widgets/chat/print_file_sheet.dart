@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,6 +8,7 @@ import '../../providers/auth_controller.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/edit_service_rules_service.dart';
 import '../../services/print_file_service.dart';
+import '../checkout/shipping_widgets.dart' show rupiahLabel;
 import '../no_edit_disclaimer.dart';
 import '../../theme/app_theme.dart';
 import '../edit_service_option.dart';
@@ -18,15 +17,15 @@ import '../gradient_button.dart';
 /// "Kirim File Cetak": the customer picks a ready-to-print file (STL, OBJ,
 /// 3MF, STEP), optional reference photos, a material and quantity, and sends it to the store in this
 /// chat. The file goes to Petope's server (not the chat provider); the
-/// store creates the order for it in its dashboard. [fileName]/[bytes]
+/// store creates the order for it in its dashboard. [fileName]/[file]/[fileSize]
 /// pre-fill the file (a file shared to Petope). Resolves to true once sent.
-Future<bool> showPrintFileSheet(BuildContext context, {required String merchantId, String? fileName, Uint8List? bytes}) async {
+Future<bool> showPrintFileSheet(BuildContext context, {required String merchantId, String? fileName, XFile? file, int? fileSize}) async {
   final sent = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _PrintFileSheet(merchantId: merchantId, initialFileName: fileName, initialBytes: bytes),
+    builder: (_) => _PrintFileSheet(merchantId: merchantId, initialFileName: fileName, initialFile: file, initialSize: fileSize),
   );
   return sent == true;
 }
@@ -34,9 +33,10 @@ Future<bool> showPrintFileSheet(BuildContext context, {required String merchantI
 class _PrintFileSheet extends StatefulWidget {
   final String merchantId;
   final String? initialFileName;
-  final Uint8List? initialBytes;
+  final XFile? initialFile;
+  final int? initialSize;
 
-  const _PrintFileSheet({required this.merchantId, this.initialFileName, this.initialBytes});
+  const _PrintFileSheet({required this.merchantId, this.initialFileName, this.initialFile, this.initialSize});
 
   @override
   State<_PrintFileSheet> createState() => _PrintFileSheetState();
@@ -59,7 +59,10 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
   bool get _editRequired =>
       _fileName != null && _editRules.requiredFor('PRINT_FILE', EditServiceRules.printFileColorType(_fileName));
   String? _fileName;
-  Uint8List? _bytes;
+
+  /// The picked file, read straight from storage when sending (not loaded into memory).
+  XFile? _file;
+  int _fileSize = 0;
   bool _picking = false;
   bool _sending = false;
   final List<ReferenceImage> _images = [];
@@ -67,9 +70,10 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialFileName != null && widget.initialBytes != null) {
+    if (widget.initialFileName != null && widget.initialFile != null) {
       _fileName = widget.initialFileName;
-      _bytes = widget.initialBytes;
+      _file = widget.initialFile;
+      _fileSize = widget.initialSize ?? 0;
     }
     _loadMaterials();
     _loadEditRules();
@@ -119,14 +123,14 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
       }
       final size = await file.length() ?? 0;
       if (size > PrintFileService.maxBytes) {
-        _toast('Ukuran file maksimal 50 MB.');
+        _toast('Ukuran file terlalu besar.');
         return;
       }
-      final bytes = await file.xFile.readAsBytes();
       if (!mounted) return;
       setState(() {
         _fileName = file.name;
-        _bytes = bytes;
+        _file = file.xFile;
+        _fileSize = size;
       });
     } catch (_) {
       _toast('Gagal membuka file.');
@@ -177,9 +181,9 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
 
   Future<void> _send() async {
     final token = context.read<AuthController>().token;
-    final bytes = _bytes;
+    final file = _file;
     final name = _fileName;
-    if (token == null || bytes == null || name == null) return;
+    if (token == null || file == null || name == null) return;
     if (_editRequired && !_editService) {
       setState(() => _showEditError = true);
       _toast(EditServiceRules.printFileColorType(name) == 'MULTI'
@@ -192,7 +196,8 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
       final message = await PrintFileService.send(
         token: token,
         merchantId: widget.merchantId,
-        bytes: bytes,
+        file: file,
+        fileSize: _fileSize > 0 ? _fileSize : await file.length(),
         fileName: name,
         materialName: _material,
         quantity: _quantity,
@@ -225,7 +230,7 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'File STL, OBJ, 3MF, atau STEP (maks. 50 MB). Toko akan menghitung berat & membuatkan pesanannya, '
+              'File STL, OBJ, 3MF, atau STEP. Toko akan menghitung berat & membuatkan pesanannya, '
               'lalu pesanan muncul di menu Pesanan untuk kamu bayar.',
               style: TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textSecondary),
             ),
@@ -236,7 +241,7 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : Icon(_fileName == null ? Icons.upload_file_rounded : Icons.check_circle_rounded),
               label: Text(
-                _fileName == null ? 'Pilih File' : '$_fileName (${PrintFileService.sizeLabel(_bytes!.length)})',
+                _fileName == null ? 'Pilih File' : '$_fileName (${PrintFileService.sizeLabel(_fileSize)})',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -370,7 +375,7 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
             GradientButton(
               label: _sending ? 'Mengirim...' : 'Kirim ke Toko',
               icon: Icons.send_rounded,
-              onPressed: _bytes != null && !_sending ? _send : null,
+              onPressed: _file != null && !_sending ? _send : null,
             ),
           ],
         ),
@@ -472,6 +477,8 @@ class _PrintFileCard extends StatelessWidget {
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.orange),
                     ),
                   ),
+                if (printFileId != null && token != null)
+                  _PrintFileEstimateLine(printFileId: printFileId, token: token, material: material, quantity: int.tryParse(qty) ?? 1),
                 if (printFileId != null && imageIds.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   ReferenceImageStrip(printFileId: printFileId, imageIds: imageIds, token: token, size: 44),
@@ -480,6 +487,146 @@ class _PrintFileCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The file's automatic estimate under the chat card: size from the file,
+/// ± grams (Setting Slicer) and the price for the chosen material (else the
+/// cheapest). Asks again while the backend is still working on it.
+class _PrintFileEstimateLine extends StatefulWidget {
+  final String printFileId;
+  final String token;
+  final String? material;
+  final int quantity;
+
+  const _PrintFileEstimateLine({required this.printFileId, required this.token, required this.material, required this.quantity});
+
+  @override
+  State<_PrintFileEstimateLine> createState() => _PrintFileEstimateLineState();
+}
+
+class _PrintFileEstimateLineState extends State<_PrintFileEstimateLine> {
+  Map<String, dynamic>? _e;
+  int _tries = 0;
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final e = await PrintFileService.estimate(token: widget.token, printFileId: widget.printFileId);
+    if (_disposed) return;
+    setState(() => _e = e);
+    final status = e?['Status'];
+    // Still being analysed: ask again for up to ~3 minutes.
+    if ((status == null || status == 'PENDING') && _tries++ < 45) {
+      await Future<void>.delayed(const Duration(seconds: 4));
+      if (!_disposed) _load();
+    }
+  }
+
+  static String _num(dynamic v, {int digits = 2}) {
+    final n = v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+    if (n == null) return '?';
+    final fixed = n.toStringAsFixed(digits).replaceAll('.', ',');
+    return digits == 0 ? fixed : fixed.replaceFirst(RegExp(r',?0+$'), '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _e;
+    const style = TextStyle(fontSize: 11.5, color: AppColors.textSecondary);
+    final status = e?['Status'];
+    if (e == null || status == null || status == 'PENDING') {
+      return const Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: Text('Menghitung estimasi harga…', style: style),
+      );
+    }
+    final preview = e['HasPreview'] == true ? _PreviewImage(printFileId: widget.printFileId, token: widget.token) : null;
+    if (status != 'DONE') return preview ?? const SizedBox.shrink();
+
+    final prices = (e['Prices'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().where((p) => p['UnitPrice'] is num).toList();
+    final chosen = widget.material == null
+        ? null
+        : prices.where((p) => '${p['Material']}'.toUpperCase() == widget.material!.toUpperCase()).firstOrNull;
+    prices.sort((a, b) => (a['UnitPrice'] as num).compareTo(b['UnitPrice'] as num));
+    final qty = widget.quantity < 1 ? 1 : widget.quantity;
+    final priceText = chosen != null
+        ? 'Estimasi ${rupiahLabel(((chosen['UnitPrice'] as num) * qty).round())}'
+        : prices.isNotEmpty
+            ? 'Estimasi mulai ${rupiahLabel(((prices.first['UnitPrice'] as num) * qty).round())} (${prices.first['Material']})'
+            : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ?preview,
+          Text(
+            '${_num(e['DepthMm'], digits: 1)} × ${_num(e['WidthMm'], digits: 1)} × ${_num(e['HeightMm'], digits: 1)} mm · ± ${_num(e['WeightGrams'])} g',
+            style: style,
+          ),
+          if (priceText != null)
+            Text(priceText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purple)),
+          const Text('Harga final ditentukan toko.', style: TextStyle(fontSize: 10.5, color: AppColors.textFaint)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The print file's preview image (a 3MF's own thumbnail, or drawn by the
+/// backend from the mesh). Tap to view it larger.
+class _PreviewImage extends StatelessWidget {
+  final String printFileId;
+  final String token;
+
+  const _PreviewImage({required this.printFileId, required this.token});
+
+  Widget _image({double? side, BoxFit fit = BoxFit.cover}) => Image.network(
+        PrintFileService.previewUrl(printFileId),
+        headers: {'Authorization': 'Bearer $token'},
+        width: side,
+        height: side,
+        fit: fit,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      child: GestureDetector(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (ctx) => Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                InteractiveViewer(child: _image(fit: BoxFit.contain)),
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close_rounded)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(10), child: _image(side: 120)),
       ),
     );
   }

@@ -1,6 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
 
 import '../models/nearby_merchant.dart';
@@ -75,7 +74,7 @@ class _MainShellState extends State<MainShell> {
     SharedFileService.pending.value = null;
     try {
       if (file.error == 'too_large') {
-        _toast('Ukuran file maksimal 50 MB.');
+        _toast('Ukuran file terlalu besar.');
         return;
       }
       if (file.path == null) {
@@ -107,9 +106,10 @@ class _MainShellState extends State<MainShell> {
         ),
       );
       if (store == null || !mounted) return;
-      final bytes = await File(file.path!).readAsBytes();
+      final shared = XFile(file.path!, name: file.name);
+      final size = await shared.length();
       if (!mounted) return;
-      final sent = await showPrintFileSheet(context, merchantId: store.id, fileName: file.name, bytes: bytes);
+      final sent = await showPrintFileSheet(context, merchantId: store.id, fileName: file.name, file: shared, fileSize: size);
       if (sent && mounted) await openStoreChat(context, store.id);
     } catch (_) {
       if (mounted) _toast('Gagal membuka file yang dibagikan.');

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -21,10 +22,15 @@ class PrintFileService {
   PrintFileService._();
 
   static const allowedExtensions = ['stl', 'obj', '3mf', 'step', 'stp'];
-  static const maxBytes = 50 * 1024 * 1024;
+  /// Same as the backend (PrintFileController): up to 5 GB, streamed from
+  /// storage — never read into memory. Not shown to the customer.
+  static const maxBytes = 5 * 1024 * 1024 * 1024;
 
   /// Gambar referensi per file (the backend's limit).
   static const maxImages = 5;
+
+  /// The file's preview image — a 3MF's own thumbnail or drawn by the backend (needs the Bearer token).
+  static String previewUrl(String printFileId) => '${ApiConfig.baseUrl}/print-files/$printFileId/preview';
 
   /// A reference photo (needs the Bearer token).
   static String imageUrl(String printFileId, String imageId) => '${ApiConfig.baseUrl}/print-files/$printFileId/images/$imageId';
@@ -51,7 +57,8 @@ class PrintFileService {
   static Future<String> send({
     required String token,
     required String merchantId,
-    required Uint8List bytes,
+    required XFile file,
+    required int fileSize,
     required String fileName,
     String? materialName,
     int quantity = 1,
@@ -65,9 +72,11 @@ class PrintFileService {
         ..headers['Authorization'] = 'Bearer $token'
         ..fields['MerchantId'] = merchantId
         ..fields['Quantity'] = '$quantity'
-        ..files.add(http.MultipartFile.fromBytes(
+        // Streamed from storage: a file of several GB never sits in memory.
+        ..files.add(http.MultipartFile(
           'file',
-          bytes,
+          file.openRead(),
+          fileSize,
           filename: fileName,
           contentType: MediaType('application', 'octet-stream'),
         ));
@@ -79,7 +88,8 @@ class PrintFileService {
         final subtype = ext == 'png' ? 'png' : (ext == 'webp' ? 'webp' : 'jpeg');
         request.files.add(http.MultipartFile.fromBytes('images', img.bytes, filename: img.fileName, contentType: MediaType('image', subtype)));
       }
-      final streamed = await request.send().timeout(const Duration(minutes: 3));
+      // A large file on a slow connection takes long — allow it.
+      final streamed = await request.send().timeout(const Duration(hours: 3));
       res = await http.Response.fromStream(streamed);
     } catch (_) {
       throw ApiException('Gagal mengunggah file. Periksa koneksi kamu.');
@@ -88,7 +98,24 @@ class PrintFileService {
     return decoded['message']?.toString() ?? 'File cetak terkirim ke toko';
   }
 
+  /// The file's automatic estimate (GET /print-files/:id → Estimate): Status
+  /// PENDING / DONE / FAILED / UNSUPPORTED / TOO_LARGE, size in mm, grams and the
+  /// price per material. Null when it can't be loaded.
+  static Future<Map<String, dynamic>?> estimate({required String token, required String printFileId}) async {
+    try {
+      final res = await http
+          .get(_uri('/print-files/$printFileId'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 20));
+      final data = decodeApiResponse(res)['data'];
+      final e = data is Map<String, dynamic> ? data['Estimate'] : null;
+      return e is Map<String, dynamic> ? e : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String sizeLabel(int bytes) {
+    if (bytes >= 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2).replaceAll('.', ',')} GB';
     if (bytes >= 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB';
     return '${(bytes / 1024).ceil()} KB';
   }

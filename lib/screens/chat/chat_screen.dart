@@ -1,6 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
 import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
@@ -162,17 +161,20 @@ class _ChatScreenState extends State<ChatScreen> {
           );
         }
         final file = picked.first.file;
-        final bytes = file?.bytes ?? (file?.path != null ? await File(file!.path!).readAsBytes() : null);
+        // From storage when there's a path (large files stay out of memory).
+        final name = file?.name ?? 'model.stl';
+        final xfile = file?.path != null ? XFile(file!.path!, name: name) : (file?.bytes != null ? XFile.fromData(file!.bytes!, name: name) : null);
+        final size = file?.size ?? (xfile != null ? await xfile.length() : 0);
         if (!mounted) return;
-        if (file == null || bytes == null) {
+        if (xfile == null) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File tidak bisa dibaca. Coba lagi.')));
           return;
         }
-        if (bytes.length > PrintFileService.maxBytes) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ukuran file maksimal 50 MB.')));
+        if (size > PrintFileService.maxBytes) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ukuran file terlalu besar.')));
           return;
         }
-        await showPrintFileSheet(context, merchantId: merchantId, fileName: file.name ?? 'model.stl', bytes: bytes);
+        await showPrintFileSheet(context, merchantId: merchantId, fileName: name, file: xfile, fileSize: size);
       } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File tidak bisa dibaca. Coba lagi.')));

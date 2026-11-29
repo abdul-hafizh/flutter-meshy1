@@ -107,6 +107,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.petope.app/share"
         // Same limit as the print-file upload (PrintFileService.maxBytes).
-        private const val MAX_BYTES = 50L * 1024 * 1024
+        private const val MAX_BYTES = 5L * 1024 * 1024 * 1024
     }
 }
