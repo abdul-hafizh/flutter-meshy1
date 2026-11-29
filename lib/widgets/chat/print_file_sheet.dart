@@ -65,6 +65,8 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
   int _fileSize = 0;
   bool _picking = false;
   bool _sending = false;
+  /// Shown inside the sheet — a SnackBar would sit behind this full-height sheet.
+  String? _error;
   final List<ReferenceImage> _images = [];
 
   @override
@@ -191,7 +193,10 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
           : 'File siap print wajib memakai jasa edit. Centang "Gunakan jasa edit" untuk melanjutkan.');
       return;
     }
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
     try {
       final message = await PrintFileService.send(
         token: token,
@@ -209,7 +214,9 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
       _toast(message);
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
-      if (mounted) _toast(e.message);
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Gagal mengirim file. Coba lagi.');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -371,6 +378,22 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
                   'Kamu melihat total harganya di menu Pesanan — setuju lalu bayar, atau batalkan bila tidak setuju.',
             ),
             if (!_editService) const NoEditDisclaimer(),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.error_outline_rounded, color: Colors.red, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13))),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             GradientButton(
               label: _sending ? 'Mengirim...' : 'Kirim ke Toko',

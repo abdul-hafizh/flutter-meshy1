@@ -91,8 +91,12 @@ class PrintFileService {
       // A large file on a slow connection takes long — allow it.
       final streamed = await request.send().timeout(const Duration(hours: 3));
       res = await http.Response.fromStream(streamed);
-    } catch (_) {
-      throw ApiException('Gagal mengunggah file. Periksa koneksi kamu.');
+    } catch (e) {
+      throw ApiException('Gagal mengunggah file. Periksa koneksi kamu. (${e.runtimeType})');
+    }
+    // Not our JSON (e.g. the web server refused it before the backend saw it): show the code.
+    if (!res.body.trimLeft().startsWith('{')) {
+      throw ApiException('Server menolak file (kode ${res.statusCode}). Hubungi admin.');
     }
     final decoded = decodeApiResponse(res, fallbackMessage: 'Gagal mengirim file cetak.');
     return decoded['message']?.toString() ?? 'File cetak terkirim ke toko';
