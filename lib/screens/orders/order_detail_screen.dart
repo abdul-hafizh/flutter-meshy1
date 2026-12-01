@@ -1003,9 +1003,32 @@ class _ShipmentCardState extends State<_ShipmentCard> {
     }
   }
 
+  void _openPhoto(BuildContext context, String url) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            InteractiveViewer(child: Image.network(url, fit: BoxFit.contain)),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close_rounded)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   String _formatTime(DateTime? dt) {
     if (dt == null) return '';
-    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    // Biteship sends UTC; show the phone's local time (WIB, …) like Biteship's own tracking page.
+    final t = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(t.day)}-${two(t.month)}-${t.year} ${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
   }
 
   @override
@@ -1084,6 +1107,35 @@ class _ShipmentCardState extends State<_ShipmentCard> {
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
                                   child: Text(_formatTime(event.updatedAt), style: const TextStyle(fontSize: 11, color: AppColors.textFaint)),
+                                ),
+                              // The courier's photo (pickup / delivery proof); tap to enlarge.
+                              for (final url in event.images)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: GestureDetector(
+                                    onTap: () => _openPhoto(context, url),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Image.network(
+                                        url,
+                                        width: 160,
+                                        height: 200,
+                                        fit: BoxFit.cover,
+                                        loadingBuilder: (_, child, progress) => progress == null
+                                            ? child
+                                            : const SizedBox(
+                                                width: 160,
+                                                height: 200,
+                                                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                                              ),
+                                        errorBuilder: (_, _, _) => const SizedBox(
+                                          width: 160,
+                                          height: 60,
+                                          child: Center(child: Icon(Icons.broken_image_outlined, color: AppColors.textFaint)),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                             ],
                           ),
