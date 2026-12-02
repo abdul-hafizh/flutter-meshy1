@@ -18,6 +18,7 @@ import '../config/features.dart';
 import 'buy_tokens_screen.dart';
 import 'chat/chat_list_screen.dart';
 import 'product_detail_screen.dart';
+import 'product_search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onCreateTap;
@@ -153,6 +154,32 @@ class HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 16),
+          // Search across ready-to-buy products only (opens the search page).
+          Material(
+            color: AppColors.surfaceMuted,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ProductSearchScreen()),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 20, color: AppColors.textFaint),
+                    SizedBox(width: 10),
+                    Text('Cari di Petope', style: TextStyle(fontSize: 14, color: AppColors.textFaint)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           const DeliveryAddressBar(),
           const SizedBox(height: 18),
           // Ways to order (cards from Master Kategori Produk): market, AI prompt, or a ready-to-print file via a store's chat.

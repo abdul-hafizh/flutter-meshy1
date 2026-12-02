@@ -34,6 +34,10 @@ class ProductService {
     String? sellerId,
     int? categoryId,
     bool? isPublished,
+    /// "price_asc" / "price_desc"; null = newest first.
+    String? sort,
+    /// 1–5: only products rated at least this (5 = only 5-star).
+    int? minRating,
     int page = 1,
     int limit = 10,
   }) async {
@@ -43,6 +47,8 @@ class ProductService {
     if (sellerId != null && sellerId.isNotEmpty) query['sellerId'] = sellerId;
     if (categoryId != null) query['categoryId'] = '$categoryId';
     if (isPublished != null) query['isPublished'] = isPublished.toString();
+    if (sort != null) query['sort'] = sort;
+    if (minRating != null) query['minRating'] = '$minRating';
 
     http.Response res;
     try {
