@@ -27,7 +27,8 @@ import '../orders/order_payment_webview_screen.dart';
 
 /// Delivery choice for one store's part of the cart.
 class _StoreShipping {
-  bool isPickup = true;
+  /// "Kirim" (courier) by default; quoted once the checkout loads.
+  bool isPickup = false;
   bool checking = false;
   String? error;
   List<ShippingRateOption> rates = [];
@@ -48,7 +49,7 @@ class _StoreShipping {
 
 /// Checkout of the selected cart lines. Every store is its own order with
 /// its own delivery — courier rates are quoted from THAT store's address,
-/// or "Ambil di Toko" (default) — and all of them are paid on one DOKU page.
+/// (default) or "Ambil di Toko" — and all of them are paid on one DOKU page.
 class CartCheckoutScreen extends StatefulWidget {
   final List<String> cartItemIds;
 
@@ -146,6 +147,12 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
         if (mounted) setState(() => _catalog = catalog);
       } catch (_) {
         // Rates just aren't grouped by category without it.
+      }
+      // "Kirim" is the default: quote every store straight away.
+      if (mounted && _address != null) {
+        for (final g in _groups.where((g) => !_shipFor(g).isPickup)) {
+          unawaited(_quote(g));
+        }
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _loadError = e.message);

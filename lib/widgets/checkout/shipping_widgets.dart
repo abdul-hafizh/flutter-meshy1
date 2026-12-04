@@ -281,13 +281,11 @@ class PackageWeightNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final weight = grams >= 1000 && grams % 100 == 0 ? '${(grams / 1000).toStringAsFixed(grams % 1000 == 0 ? 0 : 1)} kg' : '$grams gram';
-    final note = source == 'DEFAULT' ? 'perkiraan standar' : 'ditentukan penjual';
     return Row(
       children: [
         const Icon(Icons.scale_rounded, size: 16, color: AppColors.textSecondary),
         const SizedBox(width: 6),
         Text('Berat paket: $weight', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-        Text(' · $note', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
       ],
     );
   }

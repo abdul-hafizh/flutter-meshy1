@@ -17,6 +17,7 @@ import '../../services/order_service.dart';
 import '../../services/shipment_tracking_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
+import '../../widgets/print_file_thumb.dart';
 import '../../widgets/chat/print_file_sheet.dart' show ReferenceImageStrip;
 import '../../widgets/gradient_button.dart';
 import '../../widgets/store_picker.dart' show StoreSummaryTile;
@@ -677,7 +678,11 @@ class _ReturnSection extends StatelessWidget {
                       : 'Dana yang dikembalikan: ${rupiahLabel(r.refundAmount)}',
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
             ),
-            const Text('Ongkos kirim pesanan tidak dikembalikan.', style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+            // Returns asked before the full-refund rule still carry their deductions (and no shipping).
+            Text(
+              r.deductions.isEmpty ? 'Dana dikembalikan penuh, termasuk ongkos kirim pesanan.' : 'Ongkos kirim pesanan tidak dikembalikan.',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
           ],
         ],
       ),
@@ -709,8 +714,9 @@ class _PrintFilesCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.view_in_ar_rounded, size: 20, color: AppColors.purple),
+                  PrintFileThumb(printFileId: f.id, token: context.read<AuthController>().token, size: 52),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

@@ -11,6 +11,7 @@ import '../services/api_config.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/order_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/print_file_thumb.dart';
 import 'job_detail_screen.dart';
 import 'orders/order_detail_screen.dart';
 
@@ -347,7 +348,7 @@ class OrdersScreenState extends State<OrdersScreen> {
                 children: [
                   _MainTab(label: 'Desain AI', active: _mainTab == 'ai', onTap: () => _selectMainTab('ai')),
                   const SizedBox(width: 10),
-                  _MainTab(label: 'Pesanan Fisik', active: _mainTab == 'physical', onTap: () => _selectMainTab('physical')),
+                  _MainTab(label: 'Produk Jadi', active: _mainTab == 'physical', onTap: () => _selectMainTab('physical')),
                 ],
               ),
               const SizedBox(height: 18),
@@ -640,7 +641,7 @@ class _PhysicalEmptyState extends StatelessWidget {
           Icon(Icons.local_shipping_outlined, size: 44, color: AppColors.textFaint),
           const SizedBox(height: 12),
           const Text(
-            'Belum ada pesanan fisik',
+            'Belum ada pesanan produk jadi',
             style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
           ),
           const SizedBox(height: 4),
@@ -699,18 +700,22 @@ class _PhysicalOrderCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: previewUrl != null
-                    ? Image.network(
-                        ApiConfig.assetUrl(previewUrl),
-                        width: 46,
-                        height: 46,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const _PhysicalThumbFallback(),
-                      )
-                    : const _PhysicalThumbFallback(),
-              ),
+              // Product / AI design picture, else the first print file's preview.
+              if (previewUrl == null && order.printFiles.isNotEmpty)
+                PrintFileThumb(printFileId: order.printFiles.first.id, token: context.read<AuthController>().token)
+              else
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: previewUrl != null
+                      ? Image.network(
+                          ApiConfig.assetUrl(previewUrl),
+                          width: 46,
+                          height: 46,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const _PhysicalThumbFallback(),
+                        )
+                      : const _PhysicalThumbFallback(),
+                ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

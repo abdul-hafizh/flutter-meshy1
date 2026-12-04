@@ -48,9 +48,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   List<PaymentMethodOption> _paymentMethods = [];
 
-  /// "Ambil di Toko" is the default; courier rates are only quoted once the
-  /// customer switches to "Kirim" (see _setPickup).
-  bool _isPickup = true;
+  /// "Kirim" (courier) is the default — rates are quoted as soon as the
+  /// options load; "Ambil di Toko" is one tap away (see _setPickup).
+  bool _isPickup = false;
   UserAddress? _selectedAddress;
   int? _selectedPaymentMethodId;
 
@@ -390,12 +390,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      order.merchant?.fullName ?? 'Toko Merchant',
+                                      order.merchant?.fullName ?? 'Toko',
                                       style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                                     ),
                                     const SizedBox(height: 2),
                                     const Text(
-                                      'Ambil pesanan langsung di toko — gratis, tanpa ongkos kirim. Merchant akan menghubungimu saat pesanan siap diambil.',
+                                      'Ambil pesanan langsung di toko — gratis, tanpa ongkos kirim. Toko akan menghubungimu saat pesanan siap diambil.',
                                       style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                     ),
                                   ],

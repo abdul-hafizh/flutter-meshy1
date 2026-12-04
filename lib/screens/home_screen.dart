@@ -213,7 +213,7 @@ class HomeScreenState extends State<HomeScreen> {
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: Text(
-                'Belum ada produk siap checkout dari merchant.',
+                'Belum ada produk siap checkout dari toko.',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
             )

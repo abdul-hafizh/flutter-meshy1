@@ -539,7 +539,7 @@ class CreateScreenState extends State<CreateScreen> {
           ),
           const SizedBox(height: 22),
           const Text(
-            'Catatan untuk Merchant (opsional)',
+            'Catatan untuk Toko (opsional)',
             style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,

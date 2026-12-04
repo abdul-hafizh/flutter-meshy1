@@ -235,7 +235,7 @@ class AssignedMerchantInfo {
     final country = company is Map<String, dynamic> ? company['Country'] : null;
     return AssignedMerchantInfo(
       id: json['Id']?.toString() ?? '',
-      fullName: json['FullName']?.toString() ?? 'Merchant',
+      fullName: json['FullName']?.toString() ?? 'Toko',
       avatar: ApiConfig.assetUrlOrNull(json['Avatar']?.toString()),
       cityName: city is Map<String, dynamic> ? city['Name']?.toString() : null,
       provinceName: province is Map<String, dynamic> ? province['Name']?.toString() : null,

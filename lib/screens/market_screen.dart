@@ -181,7 +181,7 @@ class MarketScreenState extends State<MarketScreen> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Pilih produk siap cetak dari merchant, langsung checkout',
+              'Pilih produk siap cetak dari toko, langsung checkout',
               style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 20),
@@ -287,7 +287,7 @@ class MarketScreenState extends State<MarketScreen> {
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: Center(
                   child: Text(
-                    'Belum ada produk dari merchant.',
+                    'Belum ada produk dari toko.',
                     style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                   ),
                 ),

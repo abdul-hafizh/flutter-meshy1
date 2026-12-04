@@ -190,7 +190,7 @@ class _JobDetailViewState extends State<JobDetailView> {
         title: const Text('Konfirmasi'),
         content: Text(
           'Pilih ${merchant.fullName.isNotEmpty ? merchant.fullName : 'penjual ini'} untuk membuatkan desain ini? '
-          'Setelah dipilih, kamu tidak bisa memilih merchant lain untuk desain ini.'
+          'Setelah dipilih, kamu tidak bisa memilih toko lain untuk desain ini.'
           '${merchant.operatingStatus?.isClosed == true ? '\n\n${merchant.operatingStatus!.closedOrderNotice}' : ''}',
         ),
         actions: [
@@ -394,7 +394,7 @@ class _JobDetailViewState extends State<JobDetailView> {
                             if (detail.usesCart) ...[
                               const SizedBox(height: 18),
                               const Text(
-                                'Toko Pembuat',
+                                'Toko Pilihanmu',
                                 style: TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w700,
@@ -464,7 +464,7 @@ class _JobDetailViewState extends State<JobDetailView> {
                                 const SizedBox.shrink()
                               else if (detail.assignedMerchant != null) ...[
                                 const Text(
-                                  'Merchant Kamu',
+                                  'Toko Kamu',
                                   style: TextStyle(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w700,
@@ -473,7 +473,7 @@ class _JobDetailViewState extends State<JobDetailView> {
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
-                                  'Desain ini sudah dipilih untuk merchant berikut — kamu tidak bisa memilih merchant lain lagi.',
+                                  'Desain ini sudah dipilih untuk toko berikut — kamu tidak bisa memilih toko lain lagi.',
                                   style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                                 ),
                                 const SizedBox(height: 10),
@@ -486,7 +486,7 @@ class _JobDetailViewState extends State<JobDetailView> {
                                 ),
                               ] else ...[
                                 const Text(
-                                  'Pilih Merchant Terdekat',
+                                  'Pilih Toko Terdekat',
                                   style: TextStyle(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w700,
@@ -495,7 +495,7 @@ class _JobDetailViewState extends State<JobDetailView> {
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
-                                  'Sekali memilih merchant, desain ini akan dibuatkan oleh merchant tersebut dan tidak bisa dipindah lagi.',
+                                  'Sekali memilih toko, desain ini akan dibuatkan oleh toko tersebut dan tidak bisa dipindah lagi.',
                                   style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                                 ),
                                 const SizedBox(height: 10),
@@ -506,7 +506,7 @@ class _JobDetailViewState extends State<JobDetailView> {
                                   )
                                 else if (_merchants.isEmpty)
                                   const Text(
-                                    'Belum ada merchant yang tersedia.',
+                                    'Belum ada toko yang tersedia.',
                                     style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                                   )
                                 else

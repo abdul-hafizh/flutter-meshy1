@@ -329,7 +329,7 @@ class _ReturnPolicyCard extends StatelessWidget {
           const Text('Dana yang dikembalikan', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
           if (p != null) ...[
             const SizedBox(height: 4),
-            row('Dibayar (tanpa ongkir)', rupiahLabel(p.paidAmount)),
+            row('Total dibayar (termasuk ongkir)', rupiahLabel(p.paidAmount)),
             for (final d in p.deductions) row(d.label, '− ${rupiahLabel(d.amount)}'),
             const Divider(height: 16),
             row(
@@ -339,7 +339,7 @@ class _ReturnPolicyCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          const Text('• Ongkos kirim pesanan tidak dikembalikan.', style: label),
+          const Text('• Dana dikembalikan penuh sesuai yang kamu bayar, termasuk ongkos kirim pesanan.', style: label),
           if (shipBack) ...[
             Text(
               '• Jika disetujui, kirim balik barang ke alamat toko dalam $shipBackDays hari. Ongkos kirim balik ditanggung pembeli.',

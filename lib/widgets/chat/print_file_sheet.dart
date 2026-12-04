@@ -103,7 +103,13 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
     if (token == null) return;
     try {
       final materials = await PrintFileService.materials(token: token);
-      if (mounted) setState(() => _materials = materials);
+      if (!mounted) return;
+      setState(() {
+        _materials = materials;
+        // Default bahan: PLA (yang namanya persis PLA dulu, lalu yang diawali PLA).
+        _material ??= materials.where((m) => m.trim().toUpperCase() == 'PLA').firstOrNull ??
+            materials.where((m) => m.trim().toUpperCase().startsWith('PLA')).firstOrNull;
+      });
     } catch (_) {
       // Material stays optional — the store can confirm it in the chat.
     }

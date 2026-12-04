@@ -229,7 +229,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    product.sellerName ?? 'Merchant',
+                    product.sellerName ?? 'Toko',
                     style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
                   ),
                 ),
