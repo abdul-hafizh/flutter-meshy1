@@ -12,6 +12,9 @@ class Product {
   final String? description;
   final int price;
   final String? thumbnailPath;
+
+  /// Every photo in order (the first = [thumbnailPath]); older products have just the thumbnail.
+  final List<String> images;
   final int stock;
   final String? categoryName;
   final String? sellerId;
@@ -36,6 +39,7 @@ class Product {
     this.description,
     required this.price,
     this.thumbnailPath,
+    this.images = const [],
     this.stock = 0,
     this.categoryName,
     this.sellerId,
@@ -58,6 +62,9 @@ class Product {
       description: json['Description']?.toString(),
       price: json['Price'] is int ? json['Price'] as int : int.tryParse('${json['Price']}') ?? 0,
       thumbnailPath: json['ThumbnailPath']?.toString(),
+      images: json['Images'] is List
+          ? (json['Images'] as List).map((e) => e?.toString() ?? '').where((e) => e.isNotEmpty).toList()
+          : [if ((json['ThumbnailPath']?.toString() ?? '').isNotEmpty) json['ThumbnailPath'].toString()],
       stock: json['Stock'] is int ? json['Stock'] as int : int.tryParse('${json['Stock']}') ?? 0,
       categoryName: category is Map<String, dynamic> ? category['Name']?.toString() : null,
       sellerId: seller is Map<String, dynamic> ? seller['Id']?.toString() : json['SellerId']?.toString(),

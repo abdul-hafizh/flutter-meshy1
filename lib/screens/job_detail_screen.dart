@@ -22,7 +22,7 @@ import '../theme/app_theme.dart';
 import '../widgets/design_cart_sheet.dart';
 import '../widgets/gradient_button.dart';
 import '../widgets/store_status.dart';
-import '../widgets/merchant_queue_badge.dart';
+import '../widgets/store_presence.dart';
 import 'chat/chat_screen.dart';
 
 /// Caps a title at [maxLength] characters, appending "..." when it's longer
@@ -824,17 +824,7 @@ class _NearbyMerchantTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: AppColors.surfaceMuted,
-                backgroundImage:
-                    merchant.avatar != null && merchant.avatar!.isNotEmpty
-                        ? NetworkImage(merchant.avatar!)
-                        : null,
-                child: merchant.avatar == null || merchant.avatar!.isEmpty
-                    ? const Icon(Icons.storefront_rounded, size: 18, color: AppColors.purple)
-                    : null,
-              ),
+              StoreAvatar(merchantId: merchant.id, avatar: merchant.avatar, radius: 20, store: merchant),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -903,10 +893,6 @@ class _NearbyMerchantTile extends StatelessWidget {
                               style: TextStyle(fontSize: 11.5, color: AppColors.textFaint),
                             ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: MerchantQueueBadge(status: merchant.queue),
-                    ),
                   ],
                 ),
               ),
@@ -943,16 +929,7 @@ class _AssignedMerchantCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: AppColors.surface,
-            backgroundImage: merchant.avatar != null && merchant.avatar!.isNotEmpty
-                ? NetworkImage(merchant.avatar!)
-                : null,
-            child: merchant.avatar == null || merchant.avatar!.isEmpty
-                ? const Icon(Icons.storefront_rounded, size: 18, color: AppColors.purple)
-                : null,
-          ),
+          StoreAvatar(merchantId: merchant.id, avatar: merchant.avatar, radius: 20, backgroundColor: AppColors.surface),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -965,6 +942,7 @@ class _AssignedMerchantCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                 ),
+                StorePresenceLine(merchantId: merchant.id, fontSize: 11.5),
                 StoreStatusLine(status: merchant.operatingStatus),
                 const SizedBox(height: 2),
                 Row(

@@ -31,6 +31,10 @@ class NearbyMerchant {
   final int soldGrams;
   final int soldOrders;
 
+  /// Used the dashboard/app in the last 5 minutes (backend Users.LastSeenAt).
+  final bool isOnline;
+  final DateTime? lastSeenAt;
+
   const NearbyMerchant({
     required this.id,
     required this.fullName,
@@ -50,6 +54,8 @@ class NearbyMerchant {
     this.operatingStatus,
     this.soldGrams = 0,
     this.soldOrders = 0,
+    this.isOnline = false,
+    this.lastSeenAt,
   });
 
   factory NearbyMerchant.fromJson(Map<String, dynamic> json) {
@@ -77,6 +83,8 @@ class NearbyMerchant {
       operatingStatus: OperatingStatus.tryParse(json['OperatingStatus']),
       soldGrams: int.tryParse('${json['SoldGrams'] ?? 0}') ?? (json['SoldGrams'] is num ? (json['SoldGrams'] as num).round() : 0),
       soldOrders: int.tryParse('${json['SoldOrders'] ?? 0}') ?? 0,
+      isOnline: json['IsOnline'] == true,
+      lastSeenAt: DateTime.tryParse(json['LastSeenAt']?.toString() ?? ''),
     );
   }
 

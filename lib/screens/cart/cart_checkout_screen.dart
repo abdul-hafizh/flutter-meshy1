@@ -20,6 +20,7 @@ import '../../services/tax_config.dart';
 import '../../providers/active_address_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/store_status.dart';
+import '../../widgets/store_presence.dart';
 import '../../widgets/checkout/shipping_widgets.dart';
 import '../../widgets/gradient_button.dart';
 import '../addresses/address_list_screen.dart';
@@ -493,14 +494,7 @@ class _StoreCheckoutCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 14,
-                backgroundColor: AppColors.surfaceMuted,
-                backgroundImage: group.merchantAvatar != null ? NetworkImage(group.merchantAvatar!) : null,
-                child: group.merchantAvatar == null
-                    ? const Icon(Icons.storefront_rounded, size: 15, color: AppColors.purple)
-                    : null,
-              ),
+              StoreAvatar(merchantId: group.merchantId, avatar: group.merchantAvatar, radius: 14),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(

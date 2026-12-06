@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
-import '../models/merchant_queue_status.dart';
 import '../models/product.dart';
 import '../providers/auth_controller.dart';
 import '../providers/cart_controller.dart';
@@ -12,12 +11,11 @@ import '../services/api_config.dart';
 import '../services/cart_service.dart';
 import '../services/location_gate.dart';
 import '../services/chat_service.dart';
-import '../services/merchant_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cart_icon_button.dart';
 import '../widgets/store_status.dart';
+import '../widgets/store_presence.dart';
 import '../widgets/gradient_button.dart';
-import '../widgets/merchant_queue_badge.dart';
 import 'chat/chat_screen.dart';
 import 'cart/cart_checkout_screen.dart';
 
@@ -39,28 +37,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   bool _buying = false;
   bool _addingToCart = false;
   bool _openingChat = false;
-
-  /// The seller's print-queue busyness — best-effort; nothing is shown if
-  /// it can't be loaded.
-  MerchantQueueStatus? _sellerQueue;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSellerQueue();
-  }
-
-  Future<void> _loadSellerQueue() async {
-    final sellerId = widget.product.sellerId;
-    final token = context.read<AuthController>().token;
-    if (sellerId == null || sellerId.isEmpty || token == null) return;
-    try {
-      final status = await MerchantService.queueStatus(token: token, merchantId: sellerId);
-      if (mounted) setState(() => _sellerQueue = status);
-    } catch (_) {
-      // Informational only — the product can still be bought.
-    }
-  }
 
   Future<void> _chatWithSeller() async {
     final sellerId = widget.product.sellerId;
@@ -195,18 +171,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: product.thumbnailPath != null && product.thumbnailPath!.isNotEmpty
-                    ? Image.network(
-                        ApiConfig.assetUrl(product.thumbnailPath!),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const _DetailThumbFallback(),
-                      )
-                    : const _DetailThumbFallback(),
-              ),
+            _ProductGallery(
+              paths: product.images.isNotEmpty
+                  ? product.images
+                  : [if (product.thumbnailPath != null && product.thumbnailPath!.isNotEmpty) product.thumbnailPath!],
             ),
             const SizedBox(height: 18),
             Text(
@@ -216,32 +184,26 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             const SizedBox(height: 6),
             Row(
               children: [
-                CircleAvatar(
-                  radius: 12,
-                  backgroundColor: AppColors.surfaceMuted,
-                  backgroundImage: product.sellerAvatar != null && product.sellerAvatar!.isNotEmpty
-                      ? NetworkImage(product.sellerAvatar!)
-                      : null,
-                  child: product.sellerAvatar == null || product.sellerAvatar!.isEmpty
-                      ? const Icon(Icons.storefront_rounded, size: 13, color: AppColors.purple)
-                      : null,
-                ),
+                StoreAvatar(merchantId: product.sellerId ?? '', avatar: product.sellerAvatar, radius: 12),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    product.sellerName ?? 'Toko',
-                    style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                  child: GestureDetector(
+                    onTap: product.sellerId == null ? null : () => openStoreProfile(context, product.sellerId!),
+                    child: Text(
+                      product.sellerName ?? 'Toko',
+                      style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                    ),
                   ),
                 ),
               ],
             ),
+            if (product.sellerId != null) ...[
+              const SizedBox(height: 4),
+              StorePresenceLine(merchantId: product.sellerId!),
+            ],
             if (product.sellerStatus?.configured == true) ...[
               const SizedBox(height: 4),
               StoreStatusLine(status: product.sellerStatus),
-            ],
-            if (_sellerQueue != null && _sellerQueue!.hasPrintQueue) ...[
-              const SizedBox(height: 6),
-              MerchantQueueBadge(status: _sellerQueue!, fontSize: 12.5),
             ],
             const SizedBox(height: 14),
             Text(
@@ -316,6 +278,169 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               onPressed: product.inStock && !_buying && !_addingToCart ? _buyNow : null,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Square photo carousel: swipe between photos, dots + "2/5", tap to view full screen.
+class _ProductGallery extends StatefulWidget {
+  final List<String> paths;
+
+  const _ProductGallery({required this.paths});
+
+  @override
+  State<_ProductGallery> createState() => _ProductGalleryState();
+}
+
+class _ProductGalleryState extends State<_ProductGallery> {
+  final PageController _controller = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _openViewer(int start) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _PhotoViewer(paths: widget.paths, initial: start),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paths = widget.paths;
+    if (paths.isEmpty) {
+      return AspectRatio(
+        aspectRatio: 1,
+        child: ClipRRect(borderRadius: BorderRadius.circular(22), child: const _DetailThumbFallback()),
+      );
+    }
+    return Column(
+      children: [
+        AspectRatio(
+          aspectRatio: 1,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _controller,
+                  itemCount: paths.length,
+                  onPageChanged: (i) => setState(() => _index = i),
+                  itemBuilder: (context, i) => GestureDetector(
+                    onTap: () => _openViewer(i),
+                    child: Image.network(
+                      ApiConfig.assetUrl(paths[i]),
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: double.infinity,
+                      errorBuilder: (_, _, _) => const _DetailThumbFallback(),
+                    ),
+                  ),
+                ),
+                if (paths.length > 1)
+                  Positioned(
+                    right: 12,
+                    bottom: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+                      child: Text(
+                        '${_index + 1}/${paths.length}',
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (paths.length > 1) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 54,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: paths.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) => GestureDetector(
+                onTap: () => _controller.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 54,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: i == _index ? AppColors.purple : AppColors.border, width: i == _index ? 2 : 1),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      ApiConfig.assetUrl(paths[i]),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const _DetailThumbFallback(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Full-screen photos: swipe, pinch to zoom.
+class _PhotoViewer extends StatefulWidget {
+  final List<String> paths;
+  final int initial;
+
+  const _PhotoViewer({required this.paths, required this.initial});
+
+  @override
+  State<_PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<_PhotoViewer> {
+  late final PageController _controller = PageController(initialPage: widget.initial);
+  late int _index = widget.initial;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: widget.paths.length > 1 ? Text('${_index + 1}/${widget.paths.length}') : null,
+      ),
+      body: PageView.builder(
+        controller: _controller,
+        itemCount: widget.paths.length,
+        onPageChanged: (i) => setState(() => _index = i),
+        itemBuilder: (context, i) => InteractiveViewer(
+          minScale: 1,
+          maxScale: 4,
+          child: Center(
+            child: Image.network(
+              ApiConfig.assetUrl(widget.paths[i]),
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
+            ),
+          ),
         ),
       ),
     );

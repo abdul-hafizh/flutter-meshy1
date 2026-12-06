@@ -9,7 +9,9 @@ import '../services/product_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cart_icon_button.dart';
 import '../widgets/product_card.dart';
+import '../services/merchant_service.dart';
 import '../widgets/store_picker.dart' show StoreSummaryTile;
+import '../widgets/store_presence.dart';
 import '../widgets/store_status.dart';
 import 'chat/open_store_chat.dart';
 import 'product_detail_screen.dart';
@@ -37,10 +39,13 @@ class _StoreScreenState extends State<StoreScreen> {
   bool _hasMore = false;
   int _page = 1;
   bool _openingChat = false;
+  /// Refreshed on open, so the online status is current.
+  late NearbyMerchant _store = widget.store;
 
   @override
   void initState() {
     super.initState();
+    _refreshStore();
     _scroll.addListener(() {
       if (_hasMore && !_loadingMore && _scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
@@ -51,6 +56,17 @@ class _StoreScreenState extends State<StoreScreen> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshStore() async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    try {
+      final s = await MerchantService.summary(token: token, merchantId: widget.store.id);
+      if (mounted && s.id.isNotEmpty) setState(() => _store = s);
+    } catch (_) {
+      // Keep what we were opened with.
+    }
   }
 
   Future<void> _load() async {
@@ -116,7 +132,7 @@ class _StoreScreenState extends State<StoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.store;
+    final s = _store;
     final products = _products;
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -127,7 +143,7 @@ class _StoreScreenState extends State<StoreScreen> {
         actions: const [CartIconButton(), SizedBox(width: 12)],
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => Future.wait([_load(), _refreshStore()]),
         child: ListView(
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
@@ -137,6 +153,8 @@ class _StoreScreenState extends State<StoreScreen> {
               const SizedBox(height: 10),
               Text(s.address!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ],
+            const SizedBox(height: 8),
+            StorePresenceBadge.of(s),
             const SizedBox(height: 6),
             StoreStatusLine(status: s.operatingStatus),
             const SizedBox(height: 12),

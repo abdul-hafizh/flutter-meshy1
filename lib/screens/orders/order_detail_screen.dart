@@ -18,6 +18,7 @@ import '../../services/shipment_tracking_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
 import '../../widgets/print_file_thumb.dart';
+import '../../widgets/store_presence.dart';
 import '../../widgets/chat/print_file_sheet.dart' show ReferenceImageStrip;
 import '../../widgets/gradient_button.dart';
 import '../../widgets/store_picker.dart' show StoreSummaryTile;
@@ -938,31 +939,40 @@ class _MerchantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: AppColors.surfaceMuted,
-            backgroundImage: merchant.avatar != null && merchant.avatar!.isNotEmpty ? NetworkImage(merchant.avatar!) : null,
-            child: merchant.avatar == null || merchant.avatar!.isEmpty
-                ? const Icon(Icons.storefront_rounded, size: 16, color: AppColors.purple)
-                : null,
+        onTap: merchant.id.isEmpty ? null : () => openStoreProfile(context, merchant.id),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              merchant.fullName,
-              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            ),
+          child: Row(
+            children: [
+              StoreAvatar(merchantId: merchant.id, avatar: merchant.avatar, radius: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      merchant.fullName,
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    ),
+                    const SizedBox(height: 2),
+                    StorePresenceLine(merchantId: merchant.id, fontSize: 11.5),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.textFaint),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1093,7 +1103,8 @@ class _ShipmentCardState extends State<_ShipmentCard> {
                 const SizedBox(height: 12),
                 const Divider(height: 1, color: AppColors.border),
                 const SizedBox(height: 10),
-                for (final event in _result!.history.reversed)
+                // Oldest first, as the backend sends it: "Pesanan dibuat" at the top, the courier's latest step last.
+                for (final event in _result!.history)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Row(
@@ -1396,22 +1407,16 @@ class _ActionArea extends StatelessWidget {
             icon: Icons.check_circle_outline_rounded,
             onPressed: confirmingReceipt ? null : onConfirmReceipt,
           ),
-          if (order.autoCompleteAt != null) ...[
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.schedule_rounded, size: 16, color: AppColors.textSecondary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Pesanan otomatis selesai pada ${_autoCompleteDate(order.autoCompleteAt!)} bila belum dikonfirmasi diterima.',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.35),
-                  ),
-                ),
-              ],
+          // Admin › Selesai Otomatis (dashboard/order-auto-complete); null while that's off.
+          if (order.autoCompleteAt != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Barang sudah diterima? Transaksi akan selesai otomatis pada ${_autoCompleteDate(order.autoCompleteAt!)} jika kamu belum menekan Pesanan Diterima.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.35),
+              ),
             ),
-          ],
         ],
         // Only once the parcel has arrived (the backend decides: Biteship DELIVERED / pickup collected).
         if (order.canRate && order.rating == null) ...[

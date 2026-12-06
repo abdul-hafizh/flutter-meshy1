@@ -8,6 +8,7 @@ import '../../providers/chat_controller.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/chat_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/store_presence.dart';
 import 'chat_screen.dart';
 
 /// Customer's chat inbox, reachable from the chat icon on the home screen
@@ -333,17 +334,7 @@ class _MerchantOption extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: AppColors.surface,
-                backgroundImage:
-                    merchant.avatar != null && merchant.avatar!.isNotEmpty
-                        ? NetworkImage(merchant.avatar!)
-                        : null,
-                child: merchant.avatar == null || merchant.avatar!.isEmpty
-                    ? const Icon(Icons.storefront_rounded, size: 18, color: AppColors.purple)
-                    : null,
-              ),
+              StoreAvatar(merchantId: merchant.id, avatar: merchant.avatar, radius: 20, backgroundColor: AppColors.surface),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
