@@ -102,6 +102,47 @@ class PrintFileService {
     return decoded['message']?.toString() ?? 'File cetak terkirim ke toko';
   }
 
+  /// The whole file record (GET /print-files/:id): Estimate (see [estimate])
+  /// and AutoOrder — buying an STL/3MF straight away: Available, Pending,
+  /// Reason, Subtotal (before PPN), State NEW / IN_CART / ORDERED / QUOTED.
+  static Future<Map<String, dynamic>?> details({required String token, required String printFileId}) async {
+    try {
+      final res = await http
+          .get(_uri('/print-files/$printFileId'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 20));
+      final data = decodeApiResponse(res)['data'];
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Puts the customer's STL/3MF in the cart at its automatic price (the same
+  /// line again if it's already there) → its cart line id, for checkout.
+  static Future<({String message, String cartItemId, int? count})> addToCart({
+    required String token,
+    required String printFileId,
+  }) async {
+    http.Response res;
+    try {
+      res = await http
+          .post(_uri('/print-files/$printFileId/cart'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw ApiException('Tidak dapat terhubung ke server. Periksa koneksi kamu.');
+    }
+    final decoded = decodeApiResponse(res, fallbackMessage: 'Gagal memasukkan file ke keranjang.');
+    final data = decoded['data'] is Map<String, dynamic> ? decoded['data'] as Map<String, dynamic> : const <String, dynamic>{};
+    final id = data['CartItemId']?.toString();
+    if (id == null || id.isEmpty) throw ApiException('Gagal memasukkan file ke keranjang.');
+    final count = data['count'];
+    return (
+      message: decoded['message']?.toString() ?? 'File dimasukkan ke keranjang',
+      cartItemId: id,
+      count: count is num ? count.toInt() : null,
+    );
+  }
+
   /// The file's automatic estimate (GET /print-files/:id → Estimate): Status
   /// PENDING / DONE / FAILED / UNSUPPORTED / TOO_LARGE, size in mm, grams and the
   /// price per material. Null when it can't be loaded.

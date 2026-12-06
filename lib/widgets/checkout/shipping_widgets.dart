@@ -41,6 +41,14 @@ Map<String, List<ShippingRateOption>> groupRatesByCategory(
   return ordered;
 }
 
+/// Produk via prompt and produk siap print are printed after the order is
+/// made, so instant couriers (Gojek/Grab, same-day pickup) aren't offered.
+const kNoInstantNote = 'Pengiriman Instan tidak tersedia untuk produk via prompt dan produk siap print karena barangnya dicetak dulu setelah dipesan.';
+
+/// [grouped] without the Instan category when [noInstant].
+Map<String, List<ShippingRateOption>> withoutInstant(Map<String, List<ShippingRateOption>> grouped, {required bool noInstant}) =>
+    noInstant ? (Map.of(grouped)..remove('INSTANT_SHIPMENT')) : grouped;
+
 String rateCategoryLabel(String key) => key == _otherCategoryKey ? 'Lainnya' : shippingCategoryLabel(key);
 
 /// Why Instan (Gojek/Grab) is missing, when it is — Biteship only quotes

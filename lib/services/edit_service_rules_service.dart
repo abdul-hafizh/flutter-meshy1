@@ -9,7 +9,10 @@ class EditServiceRules {
   /// kategori ('PROMPT' | 'PRINT_FILE') → colour type ('SINGLE' | 'MULTI') → required.
   final Map<String, Map<String, bool>> _rules;
 
-  const EditServiceRules._(this._rules);
+  /// The admin's fixed jasa edit price for one ready-to-print file (before PPN); 0 = not set.
+  final int printFileFee;
+
+  const EditServiceRules._(this._rules, {this.printFileFee = 0});
 
   /// Until the admin's rules load (or if they can't): multicolour requires jasa edit.
   static const fallback = EditServiceRules._({
@@ -25,7 +28,11 @@ class EditServiceRules {
       return {for (final k in fb.keys) k: c[k] is bool ? c[k] as bool : fb[k]!};
     }
 
-    return EditServiceRules._({'PROMPT': colors('PROMPT'), 'PRINT_FILE': colors('PRINT_FILE')});
+    final fee = json['PrintFileFee'];
+    return EditServiceRules._(
+      {'PROMPT': colors('PROMPT'), 'PRINT_FILE': colors('PRINT_FILE')},
+      printFileFee: fee is num && fee > 0 ? fee.round() : 0,
+    );
   }
 
   bool requiredFor(String category, String? colorType) => colorType != null && (_rules[category]?[colorType] ?? false);

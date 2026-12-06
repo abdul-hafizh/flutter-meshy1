@@ -114,9 +114,11 @@ class CartService {
       body: {'AIModelId': aiModelId, 'MaterialId': materialId, 'Quantity': quantity, 'Notes': ?notes},
       fallbackMessage: 'Gagal memasukkan desain ke keranjang.',
     );
+    final data = decoded['data'] as Map<String, dynamic>?;
     return CartAddResult(
       message: decoded['message']?.toString() ?? 'Desain dimasukkan ke keranjang',
-      count: _asInt((decoded['data'] as Map<String, dynamic>?)?['count']),
+      count: _asInt(data?['count']),
+      itemId: data?['Id']?.toString(),
     );
   }
 

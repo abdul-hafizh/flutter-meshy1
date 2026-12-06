@@ -475,12 +475,16 @@ class _StoreCheckoutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final grouped = groupRatesByCategory(ship.rates, catalog);
-    final hint = instantShippingHint(
-      grouped: grouped,
-      destinationHasCoordinates: ship.destinationHasCoordinates,
-      originHasCoordinates: ship.originHasCoordinates,
-    );
+    // Produk via prompt / siap print in this store's package → no Instan.
+    final noInstant = group.items.any((i) => i.isDesign || i.isQuote);
+    final grouped = withoutInstant(groupRatesByCategory(ship.rates, catalog), noInstant: noInstant);
+    final hint = noInstant
+        ? (ship.rates.isNotEmpty ? kNoInstantNote : null)
+        : instantShippingHint(
+            grouped: grouped,
+            destinationHasCoordinates: ship.destinationHasCoordinates,
+            originHasCoordinates: ship.originHasCoordinates,
+          );
     final ppn = group.ppn;
     return Container(
       padding: const EdgeInsets.all(14),
@@ -567,6 +571,18 @@ class _StoreCheckoutCard extends StatelessWidget {
                     child: Text(
                       ship.error!,
                       style: const TextStyle(fontSize: 12.5, color: Color(0xFFE0453A), fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton(onPressed: onRetry, child: const Text('Cek ulang')),
+                ],
+              )
+            else if (ship.rates.isNotEmpty && grouped.isEmpty)
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Hanya kurir instan yang tersedia untuk rute ini, sedangkan produk ini tidak bisa dikirim instan. Pilih Ambil di Toko atau ganti alamat.',
+                      style: TextStyle(fontSize: 12.5, color: Color(0xFFE0453A), fontWeight: FontWeight.w600),
                     ),
                   ),
                   TextButton(onPressed: onRetry, child: const Text('Cek ulang')),

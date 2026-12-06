@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../../providers/auth_controller.dart';
 import '../../providers/cart_controller.dart';
+import '../../screens/cart/cart_checkout_screen.dart';
 import '../../screens/cart/cart_screen.dart';
 import '../../services/auth_service.dart' show ApiException;
+import '../../services/location_gate.dart';
 import '../../services/custom_quote_service.dart';
 import '../../theme/app_theme.dart';
 import '../checkout/shipping_widgets.dart' show rupiahLabel;
@@ -70,16 +74,28 @@ class _QuoteCardState extends State<_QuoteCard> {
 
   void _toast(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
-  Future<void> _accept() async {
+  /// Agree to the price. [buyNow] = go straight to checkout with just this penawaran.
+  Future<void> _accept({bool buyNow = false}) async {
     final token = context.read<AuthController>().token;
     final id = _quoteId;
     if (token == null || id == null) return;
+    if (buyNow && (!await LocationGate.ensureEnabled(context) || !mounted)) return;
     setState(() => _busy = true);
     try {
-      final message = await CustomQuoteService.accept(token: token, quoteId: id, revision: _revision);
+      final result = await CustomQuoteService.accept(token: token, quoteId: id, revision: _revision);
       if (!mounted) return;
-      _toast(message);
-      await context.read<CartController>().refresh(token);
+      final cart = context.read<CartController>();
+      final itemId = result.cartItemId;
+      if (buyNow && itemId != null) {
+        unawaited(cart.refresh(token));
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => CartCheckoutScreen(cartItemIds: [itemId])),
+        );
+        if (!mounted) return;
+      } else {
+        _toast(result.message);
+      }
+      await cart.refresh(token);
     } on ApiException catch (e) {
       if (mounted) _toast(e.message);
     } finally {
@@ -220,14 +236,49 @@ class _QuoteCardState extends State<_QuoteCard> {
         return [_note('Penawaran ini sudah diganti. Lihat penawaran terbaru di bawah.', AppColors.textSecondary)];
       case 'SENT':
         return [
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _busy ? null : _accept,
-              icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
-              label: const Text('Setuju & Masukkan Keranjang'),
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.purple, foregroundColor: Colors.white),
-            ),
+          // Shopee-style: keranjang on the left, "Beli Sekarang" + total on the right.
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _accept(),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.purple,
+                    side: const BorderSide(color: AppColors.purple),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    minimumSize: const Size(0, 48),
+                  ),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_shopping_cart_rounded, size: 18),
+                      Text('Keranjang', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 3,
+                child: ElevatedButton(
+                  onPressed: _busy ? null : () => _accept(buyNow: true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.orangeDeep,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                    minimumSize: const Size(0, 48),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Beli Sekarang', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      Text(rupiahLabel(_int('payableAmount')), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
           SizedBox(
             width: double.infinity,

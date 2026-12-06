@@ -14,22 +14,24 @@ import 'gradient_button.dart';
 
 /// Bottom sheet to put a finished AI design into the cart: pick one of the
 /// admin's price-master materials (price follows the design's weight × that material)
-/// and a quantity. Resolves to true when the cart was updated.
-Future<bool> showDesignCartSheet(BuildContext context, {required String aiModelId}) async {
-  final added = await showModalBottomSheet<bool>(
+/// and a quantity. Resolves to the cart line's id when the cart was updated
+/// (null when closed). [buyNow] = the button reads "Beli Sekarang" and the
+/// caller goes straight to checkout with that line.
+Future<String?> showDesignCartSheet(BuildContext context, {required String aiModelId, bool buyNow = false}) {
+  return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _DesignCartSheet(aiModelId: aiModelId),
+    builder: (_) => _DesignCartSheet(aiModelId: aiModelId, buyNow: buyNow),
   );
-  return added == true;
 }
 
 class _DesignCartSheet extends StatefulWidget {
   final String aiModelId;
+  final bool buyNow;
 
-  const _DesignCartSheet({required this.aiModelId});
+  const _DesignCartSheet({required this.aiModelId, required this.buyNow});
 
   @override
   State<_DesignCartSheet> createState() => _DesignCartSheetState();
@@ -101,8 +103,9 @@ class _DesignCartSheetState extends State<_DesignCartSheet> {
       );
       if (!mounted) return;
       context.read<CartController>().setCount(result.count);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
-      Navigator.of(context).pop(true);
+      if (!widget.buyNow) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+      // Older backends don't send the id: '' still means "cart updated".
+      Navigator.of(context).pop(result.itemId ?? '');
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -126,7 +129,7 @@ class _DesignCartSheetState extends State<_DesignCartSheet> {
                   const SizedBox(height: 10),
                   Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textPrimary)),
                   const SizedBox(height: 16),
-                  OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Tutup')),
+                  OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
                 ],
               )
             : options == null
@@ -136,7 +139,9 @@ class _DesignCartSheetState extends State<_DesignCartSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        options.cartLineId != null ? 'Ubah di Keranjang' : 'Masukkan ke Keranjang',
+                        widget.buyNow
+                            ? 'Beli Sekarang'
+                            : (options.cartLineId != null ? 'Ubah di Keranjang' : 'Masukkan ke Keranjang'),
                         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
                       ),
                       const SizedBox(height: 4),
@@ -232,8 +237,10 @@ class _DesignCartSheetState extends State<_DesignCartSheet> {
                       GradientButton(
                         label: _saving
                             ? 'Menyimpan...'
-                            : (options.cartLineId != null ? 'Simpan Perubahan' : 'Masukkan ke Keranjang'),
-                        icon: Icons.add_shopping_cart_rounded,
+                            : widget.buyNow
+                                ? 'Lanjut ke Checkout'
+                                : (options.cartLineId != null ? 'Simpan Perubahan' : 'Masukkan ke Keranjang'),
+                        icon: widget.buyNow ? Icons.shopping_bag_outlined : Icons.add_shopping_cart_rounded,
                         onPressed: material != null && !_saving ? _save : null,
                       ),
                     ],

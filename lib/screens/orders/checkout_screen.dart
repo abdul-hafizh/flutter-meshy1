@@ -200,16 +200,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  /// Produk via prompt / siap print → the Instan category is left out.
   Map<String, List<ShippingRateOption>> _groupRatesByCategory(List<ShippingRateOption> rates) =>
-      groupRatesByCategory(rates, _catalog);
+      withoutInstant(groupRatesByCategory(rates, _catalog), noInstant: widget.order.isMadeToOrder);
 
   String _categoryLabel(String key) => rateCategoryLabel(key);
 
-  String? get _instantHint => instantShippingHint(
-        grouped: _groupRatesByCategory(_rates),
-        destinationHasCoordinates: _destinationHasCoordinates,
-        originHasCoordinates: _originHasCoordinates,
-      );
+  String? get _instantHint => widget.order.isMadeToOrder
+      ? (_rates.isNotEmpty ? kNoInstantNote : null)
+      : instantShippingHint(
+          grouped: _groupRatesByCategory(_rates),
+          destinationHasCoordinates: _destinationHasCoordinates,
+          originHasCoordinates: _originHasCoordinates,
+        );
 
   bool get _canSubmit =>
       _isPickup

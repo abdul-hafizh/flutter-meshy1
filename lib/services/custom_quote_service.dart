@@ -63,13 +63,27 @@ class CustomQuoteService {
   }
 
   /// Agrees to the [revision] shown → the penawaran goes into the cart.
-  static Future<String> accept({required String token, required String quoteId, required int revision}) =>
-      _answer(token, quoteId, 'accept', {'Revision': revision});
+  /// Returns the message and the new cart line's id (for "Beli Sekarang").
+  static Future<({String message, String? cartItemId})> accept({
+    required String token,
+    required String quoteId,
+    required int revision,
+  }) async {
+    final decoded = await _post(token, quoteId, 'accept', {'Revision': revision});
+    final data = decoded['data'];
+    return (
+      message: decoded['message']?.toString() ?? 'Berhasil',
+      cartItemId: data is Map<String, dynamic> ? data['CartItemId']?.toString() : null,
+    );
+  }
 
   static Future<String> reject({required String token, required String quoteId, required int revision, String? reason}) =>
       _answer(token, quoteId, 'reject', {'Revision': revision, if (reason != null && reason.trim().isNotEmpty) 'Reason': reason.trim()});
 
-  static Future<String> _answer(String token, String quoteId, String action, Map<String, dynamic> body) async {
+  static Future<String> _answer(String token, String quoteId, String action, Map<String, dynamic> body) async =>
+      (await _post(token, quoteId, action, body))['message']?.toString() ?? 'Berhasil';
+
+  static Future<Map<String, dynamic>> _post(String token, String quoteId, String action, Map<String, dynamic> body) async {
     http.Response res;
     try {
       res = await http
@@ -78,6 +92,6 @@ class CustomQuoteService {
     } catch (_) {
       throw ApiException('Tidak dapat terhubung ke server. Periksa koneksi kamu.');
     }
-    return decodeApiResponse(res)['message']?.toString() ?? 'Berhasil';
+    return decodeApiResponse(res);
   }
 }

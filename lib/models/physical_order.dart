@@ -626,6 +626,10 @@ class PhysicalOrder {
   /// A design in this order asked for jasa edit.
   bool get hasEditService => items.any((i) => i.editServiceRequested);
 
+  /// Has a produk via prompt or produk siap print (anything that isn't a
+  /// ready-made product) — printed after ordering, so no instant courier.
+  bool get isMadeToOrder => items.any((i) => i.product == null);
+
   /// Jasa edit the store priced, summed over the order's designs (0 when none / not yet).
   int get editServiceTotal => items.fold(0, (sum, i) => sum + (i.editServiceFee ?? 0));
 

@@ -11,11 +11,13 @@ import '../services/api_config.dart';
 import '../services/cart_service.dart';
 import '../services/location_gate.dart';
 import '../services/chat_service.dart';
+import '../services/tax_config.dart';
 import '../theme/app_theme.dart';
+import '../widgets/buy_action_bar.dart';
 import '../widgets/cart_icon_button.dart';
+import '../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
 import '../widgets/store_status.dart';
 import '../widgets/store_presence.dart';
-import '../widgets/gradient_button.dart';
 import 'chat/chat_screen.dart';
 import 'cart/cart_checkout_screen.dart';
 
@@ -147,20 +149,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Detail Produk'),
-        actions: [
-          if (hasSeller)
-            IconButton(
-              onPressed: _openingChat ? null : _chatWithSeller,
-              icon: _openingChat
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.chat_bubble_outline_rounded),
-              tooltip: 'Chat Penjual',
-            ),
-          const Padding(
+        actions: const [
+          Padding(
             padding: EdgeInsets.only(right: 12, left: 4),
             child: Center(child: CartIconButton()),
           ),
@@ -251,34 +241,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
             ],
-            if (product.inStock) ...[
-              OutlinedButton.icon(
-                onPressed: _addingToCart || _buying ? null : _addToCart,
-                icon: _addingToCart
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.add_shopping_cart_rounded),
-                label: const Text('Tambah ke Keranjang', style: TextStyle(fontWeight: FontWeight.w700)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.purple,
-                  side: const BorderSide(color: AppColors.purple, width: 1.4),
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  minimumSize: const Size(double.infinity, 0),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            GradientButton(
-              label: _buying
-                  ? 'Memproses...'
-                  : (product.inStock ? 'Beli Sekarang' : 'Stok Habis'),
-              icon: Icons.shopping_bag_outlined,
-              onPressed: product.inStock && !_buying && !_addingToCart ? _buyNow : null,
-            ),
           ],
         ),
+      ),
+      bottomNavigationBar: BuyActionBar(
+        sticky: true,
+        onChat: hasSeller ? _chatWithSeller : null,
+        chatting: _openingChat,
+        onAddToCart: product.inStock ? _addToCart : null,
+        addingToCart: _addingToCart,
+        onBuy: product.inStock ? _buyNow : null,
+        buying: _buying,
+        buyLabel: product.inStock ? 'Beli Sekarang' : 'Stok Habis',
+        // Same rounding as the cart: PPN on the line total.
+        priceLabel: product.inStock ? rupiahLabel(TaxConfig.withPpn(product.price * _quantity)) : null,
       ),
     );
   }

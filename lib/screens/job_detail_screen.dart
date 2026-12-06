@@ -7,22 +7,28 @@ import 'package:stream_chat_flutter/stream_chat_flutter.dart' show Channel;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/ai_job.dart';
+import '../models/cart.dart' show DesignCartOptions;
 import '../models/nearby_merchant.dart';
 import '../providers/active_address_controller.dart';
 import '../providers/auth_controller.dart';
+import '../providers/cart_controller.dart';
 import '../providers/chat_controller.dart';
 import '../services/ai_job_service.dart';
 import '../services/auth_service.dart' show ApiException;
+import '../services/cart_service.dart';
 import '../services/chat_service.dart';
 import '../services/merchant_service.dart';
 import '../services/order_link_service.dart';
 import '../services/order_service.dart';
 import '../services/location_gate.dart';
+import '../services/tax_config.dart';
 import '../theme/app_theme.dart';
+import '../widgets/buy_action_bar.dart';
+import '../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
 import '../widgets/design_cart_sheet.dart';
-import '../widgets/gradient_button.dart';
 import '../widgets/store_status.dart';
 import '../widgets/store_presence.dart';
+import 'cart/cart_checkout_screen.dart';
 import 'chat/chat_screen.dart';
 
 /// Caps a title at [maxLength] characters, appending "..." when it's longer
@@ -61,6 +67,11 @@ class _JobDetailViewState extends State<JobDetailView> {
   List<NearbyMerchant> _merchants = [];
   String? _openingChatMerchantId;
 
+  // Materials + prices of a finished design, for the price on "Beli Sekarang".
+  DesignCartOptions? _designOptions;
+  String? _designOptionsModelId;
+  bool _buyingDesign = false;
+
   // Polls Meshy for progress while the job is still running so the preview
   // and progress state update on their own — no more manually tapping the
   // refresh icon. Stops itself once the job reaches a final status.
@@ -85,8 +96,62 @@ class _JobDetailViewState extends State<JobDetailView> {
   Future<void> _openCartSheet() async {
     final model = _detail?.primaryModel;
     if (model == null) return;
-    final added = await showDesignCartSheet(context, aiModelId: model.id);
-    if (added && mounted) unawaited(_load());
+    final itemId = await showDesignCartSheet(context, aiModelId: model.id);
+    if (itemId != null && mounted) unawaited(_reloadWithPrice());
+  }
+
+  /// Pick material + quantity, then straight to checkout with just this design.
+  Future<void> _buyDesignNow() async {
+    final model = _detail?.primaryModel;
+    final token = _token;
+    if (model == null || token == null) return;
+    if (!await LocationGate.ensureEnabled(context) || !mounted) return;
+    setState(() => _buyingDesign = true);
+    try {
+      final itemId = await showDesignCartSheet(context, aiModelId: model.id, buyNow: true);
+      if (itemId == null || !mounted) return;
+      if (itemId.isNotEmpty) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => CartCheckoutScreen(cartItemIds: [itemId])),
+        );
+        if (!mounted) return;
+        unawaited(context.read<CartController>().refresh(token));
+      }
+      unawaited(_reloadWithPrice());
+    } finally {
+      if (mounted) setState(() => _buyingDesign = false);
+    }
+  }
+
+  Future<void> _reloadWithPrice() async {
+    _designOptionsModelId = null;
+    await _load();
+  }
+
+  /// Loads the design's material prices once it can go in the cart (best-effort).
+  Future<void> _loadDesignPrice(AiJobDetail detail) async {
+    final model = detail.primaryModel;
+    final token = _token;
+    if (!detail.canAddToCart || model == null || token == null || _designOptionsModelId == model.id) return;
+    _designOptionsModelId = model.id;
+    try {
+      final options = await CartService.designOptions(token: token, aiModelId: model.id);
+      if (mounted) setState(() => _designOptions = options);
+    } catch (_) {
+      _designOptionsModelId = null;
+    }
+  }
+
+  /// "Rp 45.000" for the design already in the cart, "Mulai Rp 30.000" otherwise.
+  String? get _designPriceLabel {
+    final options = _designOptions;
+    if (options == null || options.materials.isEmpty) return null;
+    final inCart = options.materials.where((m) => m.id == options.cartMaterialId).firstOrNull;
+    if (options.cartLineId != null && inCart != null) {
+      return rupiahLabel(TaxConfig.withPpn(inCart.unitPrice * (options.cartQuantity ?? 1)));
+    }
+    final cheapest = options.materials.map((m) => m.unitPrice).reduce((a, b) => a < b ? a : b);
+    return 'Mulai ${rupiahLabel(TaxConfig.withPpn(cheapest))}';
   }
 
   void _scheduleNextPoll() {
@@ -103,6 +168,7 @@ class _JobDetailViewState extends State<JobDetailView> {
       await AiJobService.syncJobStatus(token: token, jobId: widget.jobId);
       final detail = await AiJobService.getJobDetail(token: token, jobId: widget.jobId);
       if (mounted) setState(() => _detail = detail);
+      if (mounted) unawaited(_loadDesignPrice(detail));
     } catch (_) {
       // Best-effort — try again next tick.
     }
@@ -220,6 +286,7 @@ class _JobDetailViewState extends State<JobDetailView> {
       final detail = await AiJobService.getJobDetail(token: token, jobId: widget.jobId);
       if (!mounted) return;
       setState(() => _detail = detail);
+      unawaited(_loadDesignPrice(detail));
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
@@ -423,10 +490,14 @@ class _JobDetailViewState extends State<JobDetailView> {
                                       ],
                                     ),
                                   ),
-                                GradientButton(
-                                  label: detail.cartItemId != null ? 'Ubah Material / Jumlah' : 'Masukkan ke Keranjang',
-                                  icon: Icons.add_shopping_cart_rounded,
-                                  onPressed: _openCartSheet,
+                                BuyActionBar(
+                                  onChat: _openingChatMerchantId == null ? () => _openChatWith(detail.store!.id) : null,
+                                  chatting: _openingChatMerchantId == detail.store!.id,
+                                  onAddToCart: _openCartSheet,
+                                  cartLabel: detail.cartItemId != null ? 'Ubah' : 'Keranjang',
+                                  onBuy: _buyDesignNow,
+                                  buying: _buyingDesign,
+                                  priceLabel: _designPriceLabel,
                                 ),
                               ] else if (!detail.status.isJobFinished)
                                 const Text(

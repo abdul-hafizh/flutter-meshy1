@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -5,9 +7,13 @@ import 'package:provider/provider.dart';
 import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../../providers/auth_controller.dart';
+import '../../providers/cart_controller.dart';
+import '../../screens/cart/cart_checkout_screen.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/edit_service_rules_service.dart';
+import '../../services/location_gate.dart';
 import '../../services/print_file_service.dart';
+import '../../services/tax_config.dart';
 import '../checkout/shipping_widgets.dart' show rupiahLabel;
 import '../no_edit_disclaimer.dart';
 import '../../theme/app_theme.dart';
@@ -56,6 +62,9 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
   EditServiceRules _editRules = EditServiceRules.fallback;
 
   /// A .3mf counts as multicolour, any other file as single colour.
+  /// STL/3MF: priced automatically, bought straight from the chat card.
+  bool get _autoPriced => RegExp(r'\.(stl|3mf)$', caseSensitive: false).hasMatch(_fileName ?? '');
+
   bool get _editRequired =>
       _fileName != null && _editRules.requiredFor('PRINT_FILE', EditServiceRules.printFileColorType(_fileName));
   String? _fileName;
@@ -380,8 +389,11 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
               onChanged: (v) => setState(() => _editService = v),
               required: _editRequired,
               showError: _showEditError,
-              description: 'Toko akan mengedit file sesuai catatanmu dan menentukan harga jasa editnya saat membuat pesanan. '
-                  'Kamu melihat total harganya di menu Pesanan — setuju lalu bayar, atau batalkan bila tidak setuju.',
+              description: _editRules.printFileFee > 0 && _autoPriced
+                  ? 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit ${rupiahLabel(TaxConfig.withPpn(_editRules.printFileFee))} '
+                      'ditambahkan ke harga — kamu bisa langsung checkout dari chat setelah harganya dihitung.'
+                  : 'Toko akan mengedit file sesuai catatanmu dan menentukan harga jasa editnya saat membuat pesanan. '
+                      'Kamu melihat total harganya di menu Pesanan — setuju lalu bayar, atau batalkan bila tidak setuju.',
             ),
             if (!_editService) const NoEditDisclaimer(),
             if (_error != null) ...[
@@ -531,8 +543,11 @@ class _PrintFileEstimateLine extends StatefulWidget {
 
 class _PrintFileEstimateLineState extends State<_PrintFileEstimateLine> {
   Map<String, dynamic>? _e;
+  Map<String, dynamic>? _auto;
   int _tries = 0;
   bool _disposed = false;
+  bool _adding = false;
+  bool _buying = false;
 
   @override
   void initState() {
@@ -547,15 +562,142 @@ class _PrintFileEstimateLineState extends State<_PrintFileEstimateLine> {
   }
 
   Future<void> _load() async {
-    final e = await PrintFileService.estimate(token: widget.token, printFileId: widget.printFileId);
+    final data = await PrintFileService.details(token: widget.token, printFileId: widget.printFileId);
     if (_disposed) return;
-    setState(() => _e = e);
+    final e = data?['Estimate'] is Map<String, dynamic> ? data!['Estimate'] as Map<String, dynamic> : null;
+    setState(() {
+      _e = e;
+      _auto = data?['AutoOrder'] is Map<String, dynamic> ? data!['AutoOrder'] as Map<String, dynamic> : null;
+    });
     final status = e?['Status'];
     // Still being analysed: ask again for up to ~3 minutes.
     if ((status == null || status == 'PENDING') && _tries++ < 45) {
       await Future<void>.delayed(const Duration(seconds: 4));
       if (!_disposed) _load();
     }
+  }
+
+  /// Into the cart at the automatic price; [checkout] = then straight to checkout with just this file.
+  Future<void> _buy({required bool checkout}) async {
+    if (checkout && (!await LocationGate.ensureEnabled(context) || !mounted)) return;
+    setState(() => checkout ? _buying = true : _adding = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final cart = context.read<CartController>();
+    try {
+      final result = await PrintFileService.addToCart(token: widget.token, printFileId: widget.printFileId);
+      if (!mounted) return;
+      if (result.count != null) cart.setCount(result.count!);
+      setState(() => _auto = {...?_auto, 'State': 'IN_CART'});
+      if (checkout) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => CartCheckoutScreen(cartItemIds: [result.cartItemId])),
+        );
+        unawaited(cart.refresh(widget.token));
+        if (mounted) unawaited(_load());
+      } else {
+        messenger.showSnackBar(SnackBar(content: Text(result.message)));
+      }
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) unawaited(_load());
+    } finally {
+      if (mounted) setState(() => checkout ? _buying = false : _adding = false);
+    }
+  }
+
+  /// Buy straight away (STL/3MF priced automatically), or where it stands now.
+  Widget? _autoOrderSection() {
+    final a = _auto;
+    if (a == null) return null;
+    final state = a['State']?.toString();
+    if (state == 'ORDERED') {
+      return const Text('🧾 Sudah dipesan — lihat di menu Pesanan.',
+          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.success));
+    }
+    if (state == 'QUOTED') {
+      return const Text('Toko sudah mengirim penawaran harga untuk file ini — lihat penawarannya di chat.',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary));
+    }
+    if (a['Available'] != true) {
+      final reason = a['Reason']?.toString();
+      if (a['Pending'] == true || reason == null) return null;
+      return Text(reason, style: const TextStyle(fontSize: 10.5, color: AppColors.textFaint));
+    }
+    final subtotal = (a['Subtotal'] as num?)?.round() ?? 0;
+    final price = rupiahLabel(TaxConfig.withPpn(subtotal));
+    final fee = (a['EditServiceFee'] as num?)?.round() ?? 0;
+    final inCart = state == 'IN_CART';
+    final busy = _adding || _buying;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(price, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.orangeDeep)),
+        Text(
+          [
+            '${a['Quantity'] ?? 1} pcs · ${a['MaterialName'] ?? ''}',
+            if (fee > 0) 'termasuk jasa edit',
+            'belum termasuk ongkir',
+          ].join(' · '),
+          style: const TextStyle(fontSize: 10.5, color: AppColors.textFaint),
+        ),
+        if (inCart)
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Text('✅ Sudah di keranjang', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.success)),
+          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            if (!inCart) ...[
+              Expanded(
+                flex: 2,
+                child: OutlinedButton(
+                  onPressed: busy ? null : () => _buy(checkout: false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.purple,
+                    side: const BorderSide(color: AppColors.purple),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    minimumSize: const Size(0, 46),
+                  ),
+                  child: _adding
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.add_shopping_cart_rounded, size: 18),
+                            Text('Keranjang', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Expanded(
+              flex: 3,
+              child: ElevatedButton(
+                onPressed: busy ? null : () => _buy(checkout: true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.orangeDeep,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                  minimumSize: const Size(0, 46),
+                ),
+                child: _buying
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(inCart ? 'Checkout Sekarang' : 'Beli Sekarang',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                          Text(price, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   static String _num(dynamic v, {int digits = 2}) {
@@ -577,7 +719,15 @@ class _PrintFileEstimateLineState extends State<_PrintFileEstimateLine> {
       );
     }
     final preview = e['HasPreview'] == true ? _PreviewImage(printFileId: widget.printFileId, token: widget.token) : null;
-    if (status != 'DONE') return preview ?? const SizedBox.shrink();
+    final auto = _autoOrderSection();
+    if (status != 'DONE') {
+      if (auto == null) return preview ?? const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [?preview, const SizedBox(height: 4), auto]),
+      );
+    }
+    final autoPriced = _auto?['Available'] == true;
 
     final prices = (e['Prices'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().where((p) => p['UnitPrice'] is num).toList();
     final chosen = widget.material == null
@@ -600,9 +750,15 @@ class _PrintFileEstimateLineState extends State<_PrintFileEstimateLine> {
             '${_num(e['DepthMm'], digits: 1)} × ${_num(e['WidthMm'], digits: 1)} × ${_num(e['HeightMm'], digits: 1)} mm · ± ${_num(e['WeightGrams'])} g',
             style: style,
           ),
-          if (priceText != null)
-            Text(priceText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purple)),
-          const Text('Harga final ditentukan toko.', style: TextStyle(fontSize: 10.5, color: AppColors.textFaint)),
+          if (autoPriced || _auto?['State'] == 'ORDERED') ...[
+            const SizedBox(height: 6),
+            ?auto,
+          ] else ...[
+            if (priceText != null)
+              Text(priceText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purple)),
+            const Text('Harga final ditentukan toko.', style: TextStyle(fontSize: 10.5, color: AppColors.textFaint)),
+            if (auto != null) ...[const SizedBox(height: 2), auto],
+          ],
         ],
       ),
     );
