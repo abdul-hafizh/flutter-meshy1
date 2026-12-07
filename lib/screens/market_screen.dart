@@ -85,7 +85,8 @@ class MarketScreenState extends State<MarketScreen> {
     try {
       final categories = await ProductService.listCategories(token: token);
       if (!mounted) return;
-      setState(() => _categories = categories);
+      // File via prompt / siap print belong to the customer who sent them — not sold here.
+      setState(() => _categories = categories.where((c) => !c.isCustomerFile).toList());
     } on ApiException catch (_) {
       // Non-fatal — the "Semua" chip still works without categories.
     }

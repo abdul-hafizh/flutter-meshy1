@@ -107,12 +107,19 @@ class ProductCategoryOption {
   final int id;
   final String name;
 
-  const ProductCategoryOption({required this.id, required this.name});
+  /// The kategori's home card action ('MARKET' | 'PROMPT' | 'PRINT_FILE'), if any.
+  final String? homeAction;
+
+  const ProductCategoryOption({required this.id, required this.name, this.homeAction});
+
+  /// "File Via Prompt" / "File Siap Print": a customer's own file, not sold in the market.
+  bool get isCustomerFile => const {'PROMPT', 'PRINT_FILE'}.contains(homeAction?.toUpperCase());
 
   factory ProductCategoryOption.fromJson(Map<String, dynamic> json) {
     return ProductCategoryOption(
       id: json['Id'] is int ? json['Id'] as int : int.tryParse('${json['Id']}') ?? 0,
       name: json['Name']?.toString() ?? '',
+      homeAction: json['HomeAction']?.toString(),
     );
   }
 }
