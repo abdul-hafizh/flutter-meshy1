@@ -8,7 +8,6 @@ import '../providers/auth_controller.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/product_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/category_tile.dart';
 import '../widgets/product_card.dart';
 import 'product_detail_screen.dart';
 
@@ -23,7 +22,6 @@ class MarketScreenState extends State<MarketScreen> {
   /// Called when the Market tab is opened — products published (or priced)
   /// since the app started show up without restarting it.
   Future<void> reload() async {
-    if (_products == null) _loadCategories();
     await _loadProducts();
   }
 
@@ -33,9 +31,6 @@ class MarketScreenState extends State<MarketScreen> {
   final _storeController = TextEditingController();
   final _scrollController = ScrollController();
   Timer? _debounce;
-
-  List<ProductCategoryOption> _categories = [];
-  int? _selectedCategoryId;
 
   List<Product>? _products;
   int _page = 1;
@@ -47,10 +42,7 @@ class MarketScreenState extends State<MarketScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_products == null) {
-      _loadCategories();
-      _loadProducts();
-    }
+    if (_products == null) _loadProducts();
   }
 
   @override
@@ -79,19 +71,6 @@ class MarketScreenState extends State<MarketScreen> {
 
   String? get _token => context.read<AuthController>().token;
 
-  Future<void> _loadCategories() async {
-    final token = _token;
-    if (token == null) return;
-    try {
-      final categories = await ProductService.listCategories(token: token);
-      if (!mounted) return;
-      // File via prompt / siap print belong to the customer who sent them — not sold here.
-      setState(() => _categories = categories.where((c) => !c.isCustomerFile).toList());
-    } on ApiException catch (_) {
-      // Non-fatal — the "Semua" chip still works without categories.
-    }
-  }
-
   Future<void> _loadProducts() async {
     final token = _token;
     if (token == null) return;
@@ -105,7 +84,6 @@ class MarketScreenState extends State<MarketScreen> {
         isPublished: true,
         search: _searchController.text,
         sellerName: _storeController.text,
-        categoryId: _selectedCategoryId,
         page: 1,
         limit: _pageSize,
       );
@@ -135,7 +113,6 @@ class MarketScreenState extends State<MarketScreen> {
         isPublished: true,
         search: _searchController.text,
         sellerName: _storeController.text,
-        categoryId: _selectedCategoryId,
         page: _page + 1,
         limit: _pageSize,
       );
@@ -155,11 +132,6 @@ class MarketScreenState extends State<MarketScreen> {
   void _onSearchChanged(String _) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), _loadProducts);
-  }
-
-  void _onCategorySelected(int? categoryId) {
-    setState(() => _selectedCategoryId = categoryId);
-    _loadProducts();
   }
 
   @override
@@ -241,27 +213,8 @@ class MarketScreenState extends State<MarketScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  SelectableCategoryChip(
-                    label: 'Semua',
-                    selected: _selectedCategoryId == null,
-                    onTap: () => _onCategorySelected(null),
-                  ),
-                  for (final c in _categories) ...[
-                    const SizedBox(width: 10),
-                    SelectableCategoryChip(
-                      label: c.name,
-                      selected: _selectedCategoryId == c.id,
-                      onTap: () => _onCategorySelected(c.id),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            // Only Barang Jadi is sold here (file via prompt / siap print are the
+            // customer's own), so there's no kategori to pick.
             const SizedBox(height: 20),
             if (_loading)
               const Padding(

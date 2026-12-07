@@ -350,14 +350,10 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                         CheckoutAddressSection(address: _address, onChange: _pickAddress),
                         const SizedBox(height: 18),
                       ],
-                      if (_anyAwaiting) ...[
-                        CheckoutInfoNote(
-                          text: _anyEditService
-                              ? 'Desain AI dengan jasa edit: toko akan memeriksa berat cetak dan menentukan harga jasa '
-                                  'edit dulu. Total di bawah belum termasuk jasa edit — kamu membayarnya dari menu Pesanan '
-                                  'setelah toko mengisi harganya.'
-                              : 'Desain AI: berat di aplikasi masih perkiraan. Toko akan memeriksa berat cetak dan '
-                                  'mengonfirmasi harganya dulu — kamu membayarnya dari menu Pesanan setelah dikonfirmasi.',
+                      if (_anyAwaiting && !_anyEditService) ...[
+                        const CheckoutInfoNote(
+                          text: 'Desain AI: berat di aplikasi masih perkiraan. Toko akan memeriksa berat cetak dan '
+                              'mengonfirmasi harganya dulu — kamu membayarnya dari menu Pesanan setelah dikonfirmasi.',
                         ),
                         const SizedBox(height: 14),
                       ],

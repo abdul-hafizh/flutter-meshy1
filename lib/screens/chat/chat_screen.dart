@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
@@ -148,7 +150,15 @@ class _ChatScreenState extends State<ChatScreen> {
     if (picked.isEmpty) return;
     _routingPrintFile = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      File? kept;
       try {
+        final file = picked.first.file;
+        final name = file?.name ?? 'model.stl';
+        // Stream deletes its cached copy of an attachment when it leaves the
+        // composer — move the file aside first, or the form's upload finds
+        // nothing (PathNotFoundException).
+        final path = file?.path;
+        if (path != null) kept = await _keepPickedFile(path);
         for (final a in picked) {
           _messageComposerController.removeAttachmentById(a.id);
         }
@@ -160,10 +170,10 @@ class _ChatScreenState extends State<ChatScreen> {
             const SnackBar(content: Text('Kirim file siap print satu per satu. File pertama dibuka dulu.')),
           );
         }
-        final file = picked.first.file;
         // From storage when there's a path (large files stay out of memory).
-        final name = file?.name ?? 'model.stl';
-        final xfile = file?.path != null ? XFile(file!.path!, name: name) : (file?.bytes != null ? XFile.fromData(file!.bytes!, name: name) : null);
+        final xfile = kept != null
+            ? XFile(kept.path, name: name)
+            : (file?.bytes != null ? XFile.fromData(file!.bytes!, name: name) : null);
         final size = file?.size ?? (xfile != null ? await xfile.length() : 0);
         if (!mounted) return;
         if (xfile == null) {
@@ -181,8 +191,26 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       } finally {
         _routingPrintFile = false;
+        // Our own copy: gone once the form is closed (sent or not).
+        try {
+          await kept?.delete();
+        } catch (_) {}
       }
     });
+  }
+
+  /// Moves a composer attachment's cached file next to it under a new name, so
+  /// Stream's clean-up on removal can't delete it (a copy if moving fails).
+  static Future<File?> _keepPickedFile(String path) async {
+    final src = File(path);
+    if (!await src.exists()) return null;
+    final target = '${src.parent.path}${Platform.pathSeparator}pf_${DateTime.now().millisecondsSinceEpoch}_'
+        '${src.uri.pathSegments.last}';
+    try {
+      return await src.rename(target);
+    } catch (_) {
+      return src.copy(target);
+    }
   }
 
   @override
