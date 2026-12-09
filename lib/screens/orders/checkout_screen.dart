@@ -56,6 +56,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   bool _checkingRates = false;
   String? _ratesError;
+
+  /// Package longer than 1.5 m: only cargo couriers are offered (backend note).
+  String? _oversizeNote;
+
+  /// Store closed / closing soon: no instant couriers (backend note).
+  String? _instantNote;
   List<ShippingRateOption> _rates = [];
   ShippingRateOption? _selectedRate;
 
@@ -185,9 +191,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _packageWeightSource = quote.packageWeightSource;
         _destinationHasCoordinates = quote.destinationHasCoordinates;
         _originHasCoordinates = quote.originHasCoordinates;
+        _oversizeNote = quote.oversizeNote;
+        _instantNote = quote.instantNote;
       });
       if (rates.isEmpty) {
-        setState(() => _ratesError = 'Tidak ada kurir yang tersedia untuk rute ini.');
+        setState(() => _ratesError = quote.emptyMessage);
       }
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -208,11 +216,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   String? get _instantHint => widget.order.isMadeToOrder
       ? (_rates.isNotEmpty ? kNoInstantNote : null)
-      : instantShippingHint(
-          grouped: _groupRatesByCategory(_rates),
-          destinationHasCoordinates: _destinationHasCoordinates,
-          originHasCoordinates: _originHasCoordinates,
-        );
+      : _instantNote ??
+          instantShippingHint(
+            grouped: _groupRatesByCategory(_rates),
+            destinationHasCoordinates: _destinationHasCoordinates,
+            originHasCoordinates: _originHasCoordinates,
+          );
 
   bool get _canSubmit =>
       _isPickup
@@ -414,6 +423,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         const SizedBox(height: 22),
                         if (_packageWeightGrams != null) ...[
                           PackageWeightNote(grams: _packageWeightGrams!, source: _packageWeightSource),
+                          const SizedBox(height: 14),
+                        ],
+                        if (_oversizeNote != null && !_checkingRates) ...[
+                          CheckoutInfoNote(text: _oversizeNote!),
                           const SizedBox(height: 14),
                         ],
                         if (_checkingRates)

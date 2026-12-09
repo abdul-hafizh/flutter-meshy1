@@ -24,13 +24,28 @@ class ShippingQuote {
   final bool destinationHasCoordinates;
   final bool originHasCoordinates;
 
+  /// Set when the produk via prompt / siap print is longer than 1.5 m: only
+  /// cargo couriers are quoted (else Ambil di Toko). Null = normal size.
+  final String? oversizeNote;
+
+  /// Set when the store is closed or about to close (seller's Jam
+  /// Operasional): instant/same-day couriers were left out. Null = offered.
+  final String? instantNote;
+
   const ShippingQuote({
     required this.rates,
     this.packageWeightGrams,
     this.packageWeightSource,
     this.destinationHasCoordinates = true,
     this.originHasCoordinates = true,
+    this.oversizeNote,
+    this.instantNote,
   });
+
+  /// Message when no courier came back: an oversize package had no cargo courier.
+  String get emptyMessage => oversizeNote != null
+      ? 'Tidak ada kurir kargo untuk rute ini. Barang lebih dari 1,5 m — pilih Ambil di Toko.'
+      : 'Tidak ada kurir yang tersedia untuk rute ini.';
 }
 
 /// Live "cek ongkir" quote from Biteship for a candidate destination
@@ -78,6 +93,8 @@ class ShippingRateService {
       packageWeightSource: weight?['source']?.toString(),
       destinationHasCoordinates: instant?['destinationHasCoordinates'] != false,
       originHasCoordinates: instant?['originHasCoordinates'] != false,
+      oversizeNote: (decoded['oversizeNote']?.toString() ?? '').isEmpty ? null : decoded['oversizeNote'].toString(),
+      instantNote: (decoded['instantNote']?.toString() ?? '').isEmpty ? null : decoded['instantNote'].toString(),
     );
   }
 

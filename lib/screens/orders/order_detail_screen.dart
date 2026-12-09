@@ -1345,6 +1345,8 @@ class _ActionArea extends StatelessWidget {
                   if (order.editServiceTotal > 0) _priceRow('• termasuk Jasa Edit', rupiah(order.editServiceTotal)),
                   if (discountAmount > 0) _priceRow(order.tierDiscountLabel, '-${rupiah(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
                   if (appFee > 0) _priceRow('Biaya Jasa Aplikasi', rupiah(appFee)),
+                  if (order.packingName != null)
+                    _priceRow('Packing (${order.packingName})', order.packingFeeAmount == 0 ? 'Gratis' : rupiah(order.packingFeeAmount)),
                   if (order.promoDiscountAmount > 0)
                     _priceRow(
                       order.promoTitle != null ? 'Promo: ${order.promoTitle}' : 'Promo Petope',
@@ -1383,6 +1385,33 @@ class _ActionArea extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _ShipmentCard(shipment: shipment),
+        if (order.packingName != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.inventory_2_outlined, size: 18, color: AppColors.purple),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Packing: ${order.packingName}',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                  ),
+                ),
+                Text(
+                  order.packingFeeAmount == 0 ? 'Gratis' : rupiah(order.packingFeeAmount),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ],
         // Courier: once Biteship says DELIVERED. Store pickup: once marked ready — pressed when collecting.
         if (!isCompleted && !order.isInReturn && !order.canConfirmReceipt) ...[
           const SizedBox(height: 10),

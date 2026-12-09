@@ -280,6 +280,10 @@ class CartCheckoutGroup {
   final String? packageWeightSource;
   final OperatingStatus? operatingStatus;
 
+  /// Packings on offer for this store's package weight (Master Biaya Packing),
+  /// cheapest first — the first is the default pick. Empty = no packing to choose.
+  final List<PackingChoice> packingOptions;
+
   /// Subtotal, discount and item prices with this group's PPN included.
   PpnInclusive get ppn => PpnInclusive.of(subtotal: subtotalAmount, discount: discountAmount, tax: taxAmount);
 
@@ -298,6 +302,7 @@ class CartCheckoutGroup {
     this.packageWeightGrams,
     this.packageWeightSource,
     this.operatingStatus,
+    this.packingOptions = const [],
   });
 
   factory CartCheckoutGroup.fromJson(Map<String, dynamic> json) {
@@ -318,8 +323,31 @@ class CartCheckoutGroup {
       totalAmount: _asInt(json['TotalAmount']),
       packageWeightGrams: weight == null ? null : _asInt(weight['grams']),
       packageWeightSource: weight?['source']?.toString(),
+      packingOptions: (json['PackingOptions'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(PackingChoice.fromJson)
+          .where((p) => p.id.isNotEmpty)
+          .toList(),
     );
   }
+}
+
+/// One packing the customer can pick at checkout, priced for the store's
+/// package weight. The fee goes to the store; it's added on top like shipping.
+class PackingChoice {
+  final String id;
+  final String name;
+  final String description;
+  final int price;
+
+  const PackingChoice({required this.id, required this.name, this.description = '', required this.price});
+
+  factory PackingChoice.fromJson(Map<String, dynamic> json) => PackingChoice(
+        id: json['Id']?.toString() ?? '',
+        name: json['Name']?.toString() ?? '',
+        description: json['Description']?.toString() ?? '',
+        price: _asInt(json['Price']),
+      );
 }
 
 /// Result of POST /cart/checkout: the created orders (one per merchant) and

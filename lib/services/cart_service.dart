@@ -168,11 +168,13 @@ class CartService {
   }
 
   /// [shipping]: merchantId -> {IsPickup, CourierCompany, CourierType, ...}.
+  /// [packing]: merchantId -> packing id (a store left out gets the cheapest).
   static Future<CartCheckoutResult> checkout({
     required String token,
     required List<String> cartItemIds,
     required Map<String, Map<String, dynamic>> shipping,
     Map<String, String> notes = const {},
+    Map<String, String> packing = const {},
     String? userAddressId,
     int? paymentMethodId,
   }) async {
@@ -184,6 +186,8 @@ class CartService {
         'CartItemIds': cartItemIds,
         'Shipping': shipping,
         'Notes': notes,
+        // Always sent (even empty): tells the backend this app shows the packing choice.
+        'Packing': packing,
         'UserAddressId': ?userAddressId,
         'PaymentMethodId': ?paymentMethodId,
       },

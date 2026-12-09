@@ -39,7 +39,16 @@ class _StoreShipping {
   bool originHasCoordinates = true;
   int? weightGrams;
   String? weightSource;
+
+  /// Package longer than 1.5 m: only cargo couriers are offered (backend note).
+  String? oversizeNote;
+
+  /// Store closed / closing soon: no instant couriers (backend note).
+  String? instantNote;
   final TextEditingController note = TextEditingController();
+
+  /// The packing picked for this store (null = the cheapest on offer).
+  String? packingId;
 
   /// Bumped on every new quote so a slow, outdated response is ignored.
   int requestId = 0;
@@ -87,7 +96,15 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
   // Biaya jasa aplikasi — once for this payment; an order awaiting its store
   // pays its own when it's paid later.
   int get _appFee => _groups.any((g) => !_awaitsStore(g)) ? TaxConfig.appFee : 0;
-  int _groupDue(CartCheckoutGroup g) => g.totalAmount + _shipFor(g).shippingCost - g.promoDiscount;
+  // The packing a store's order gets: the one picked, else the cheapest (first).
+  PackingChoice? _packingFor(CartCheckoutGroup g) {
+    if (g.packingOptions.isEmpty) return null;
+    final id = _shipFor(g).packingId;
+    return g.packingOptions.firstWhere((p) => p.id == id, orElse: () => g.packingOptions.first);
+  }
+
+  int _packingFee(CartCheckoutGroup g) => _packingFor(g)?.price ?? 0;
+  int _groupDue(CartCheckoutGroup g) => g.totalAmount + _shipFor(g).shippingCost + _packingFee(g) - g.promoDiscount;
   int get _grandTotal => _groups.fold(0, (sum, g) => sum + _groupDue(g)) + _appFee;
   int get _payNowTotal => _groups.where((g) => !_awaitsStore(g)).fold(0, (sum, g) => sum + _groupDue(g)) + _appFee;
 
@@ -192,8 +209,10 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
           ..weightGrams = quote.packageWeightGrams
           ..weightSource = quote.packageWeightSource
           ..destinationHasCoordinates = quote.destinationHasCoordinates
-          ..originHasCoordinates = quote.originHasCoordinates;
-        if (quote.rates.isEmpty) ship.error = 'Tidak ada kurir yang tersedia untuk rute ini.';
+          ..originHasCoordinates = quote.originHasCoordinates
+          ..oversizeNote = quote.oversizeNote
+          ..instantNote = quote.instantNote;
+        if (quote.rates.isEmpty) ship.error = quote.emptyMessage;
       });
     } on ApiException catch (e) {
       if (mounted && requestId == ship.requestId) setState(() => ship.error = e.message);
@@ -234,8 +253,11 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     try {
       final shipping = <String, Map<String, dynamic>>{};
       final notes = <String, String>{};
+      final packing = <String, String>{};
       for (final g in _groups) {
         final ship = _shipFor(g);
+        final pack = _packingFor(g);
+        if (pack != null) packing[g.merchantId] = pack.id;
         if (ship.isPickup) {
           shipping[g.merchantId] = {'IsPickup': true};
         } else {
@@ -259,6 +281,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
         cartItemIds: widget.cartItemIds,
         shipping: shipping,
         notes: notes,
+        packing: packing,
         userAddressId: _anyCourier ? _address?.id : null,
         paymentMethodId: _paymentMethodId,
       );
@@ -379,6 +402,8 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                           }),
                           onSelectRate: (r) => setState(() => _shipFor(g).rate = r),
                           onPickAddress: _pickAddress,
+                          packing: _packingFor(g),
+                          onSelectPacking: (p) => setState(() => _shipFor(g).packingId = p.id),
                         ),
                         const SizedBox(height: 14),
                       ],
@@ -402,7 +427,13 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                           onChanged: (v) => setState(() => _paymentMethodId = v),
                         ),
                       const SizedBox(height: 18),
-                      _GrandTotalCard(groups: _groups, shippingOf: (g) => _shipFor(g), appFee: _appFee, total: _grandTotal),
+                      _GrandTotalCard(
+                        groups: _groups,
+                        shippingOf: (g) => _shipFor(g),
+                        packingOf: _packingFee,
+                        appFee: _appFee,
+                        total: _grandTotal,
+                      ),
                       if (_submitError != null) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -457,6 +488,10 @@ class _StoreCheckoutCard extends StatelessWidget {
   final ValueChanged<ShippingRateOption> onSelectRate;
   final VoidCallback onPickAddress;
 
+  /// The packing this store's order gets (null = none on offer).
+  final PackingChoice? packing;
+  final ValueChanged<PackingChoice> onSelectPacking;
+
   const _StoreCheckoutCard({
     required this.group,
     required this.ship,
@@ -467,6 +502,8 @@ class _StoreCheckoutCard extends StatelessWidget {
     required this.onSelectCategory,
     required this.onSelectRate,
     required this.onPickAddress,
+    required this.packing,
+    required this.onSelectPacking,
   });
 
   @override
@@ -476,11 +513,12 @@ class _StoreCheckoutCard extends StatelessWidget {
     final grouped = withoutInstant(groupRatesByCategory(ship.rates, catalog), noInstant: noInstant);
     final hint = noInstant
         ? (ship.rates.isNotEmpty ? kNoInstantNote : null)
-        : instantShippingHint(
-            grouped: grouped,
-            destinationHasCoordinates: ship.destinationHasCoordinates,
-            originHasCoordinates: ship.originHasCoordinates,
-          );
+        : ship.instantNote ??
+            instantShippingHint(
+              grouped: grouped,
+              destinationHasCoordinates: ship.destinationHasCoordinates,
+              originHasCoordinates: ship.originHasCoordinates,
+            );
     final ppn = group.ppn;
     return Container(
       padding: const EdgeInsets.all(14),
@@ -552,6 +590,10 @@ class _StoreCheckoutCard extends StatelessWidget {
               PackageWeightNote(grams: ship.weightGrams!, source: ship.weightSource),
               const SizedBox(height: 10),
             ],
+            if (ship.oversizeNote != null && !ship.checking) ...[
+              CheckoutInfoNote(text: ship.oversizeNote!),
+              const SizedBox(height: 10),
+            ],
             if (ship.checking)
               const Row(
                 children: [
@@ -610,6 +652,52 @@ class _StoreCheckoutCard extends StatelessWidget {
                 ),
             ],
           ],
+          if (group.packingOptions.isNotEmpty) ...[
+            const Divider(height: 22, color: AppColors.border),
+            const Text('Packing', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            const SizedBox(height: 2),
+            const Text(
+              'Pilih cara toko mengemas pesananmu. Biayanya sesuai berat paket.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            RadioGroup<String>(
+              groupValue: packing?.id,
+              onChanged: (id) {
+                final hit = group.packingOptions.where((p) => p.id == id).firstOrNull;
+                if (hit != null) onSelectPacking(hit);
+              },
+              child: Column(
+                children: [
+                  for (final p in group.packingOptions)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => onSelectPacking(p),
+                      child: Row(
+                        children: [
+                          Radio<String>(value: p.id, visualDensity: VisualDensity.compact),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(p.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                                if (p.description.isNotEmpty)
+                                  Text(p.description, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            p.price == 0 ? 'Gratis' : rupiahLabel(p.price),
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: ship.note,
@@ -632,13 +720,18 @@ class _StoreCheckoutCard extends StatelessWidget {
             'Ongkos kirim',
             ship.isPickup ? 'Gratis' : (ship.rate != null ? rupiahLabel(ship.rate!.price) : '-'),
           ),
+          if (packing != null) _priceRow('Packing (${packing!.name})', packing!.price == 0 ? 'Gratis' : rupiahLabel(packing!.price)),
           if (group.promoDiscount > 0)
             _priceRow(
               group.promoTitle != null ? 'Promo: ${group.promoTitle}' : 'Promo Petope',
               '-${rupiahLabel(group.promoDiscount)}',
               valueColor: const Color(0xFF1FAA59),
             ),
-          _priceRow('Subtotal toko', rupiahLabel(group.totalAmount + ship.shippingCost - group.promoDiscount), bold: true),
+          _priceRow(
+            'Subtotal toko',
+            rupiahLabel(group.totalAmount + ship.shippingCost + (packing?.price ?? 0) - group.promoDiscount),
+            bold: true,
+          ),
         ],
       ),
     );
@@ -662,16 +755,25 @@ class _StoreCheckoutCard extends StatelessWidget {
 class _GrandTotalCard extends StatelessWidget {
   final List<CartCheckoutGroup> groups;
   final _StoreShipping Function(CartCheckoutGroup) shippingOf;
+  final int Function(CartCheckoutGroup) packingOf;
   final int appFee;
   final int total;
 
-  const _GrandTotalCard({required this.groups, required this.shippingOf, required this.appFee, required this.total});
+  const _GrandTotalCard({
+    required this.groups,
+    required this.shippingOf,
+    required this.packingOf,
+    required this.appFee,
+    required this.total,
+  });
 
   @override
   Widget build(BuildContext context) {
     final items = groups.fold(0, (sum, g) => sum + g.totalAmount);
     final shipping = groups.fold(0, (sum, g) => sum + shippingOf(g).shippingCost);
     final promo = groups.fold(0, (sum, g) => sum + g.promoDiscount);
+    final packing = groups.fold(0, (sum, g) => sum + packingOf(g));
+    final anyPacking = groups.any((g) => g.packingOptions.isNotEmpty);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -683,6 +785,7 @@ class _GrandTotalCard extends StatelessWidget {
         children: [
           _row('Total belanja (${groups.length} toko)', rupiahLabel(items)),
           _row('Total ongkos kirim', rupiahLabel(shipping)),
+          if (anyPacking) _row('Total packing', rupiahLabel(packing)),
           if (appFee > 0) _row('Biaya jasa aplikasi', rupiahLabel(appFee)),
           if (promo > 0) _row('Promo Petope', '-${rupiahLabel(promo)}'),
           const Divider(height: 20, color: AppColors.border),

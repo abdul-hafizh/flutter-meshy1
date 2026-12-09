@@ -481,6 +481,11 @@ class PhysicalOrder {
   final int? appFeeAmount;
   final String? notes;
 
+  /// The packing picked at checkout (Master Biaya Packing) — charged on top of
+  /// [totalAmount] like shipping; the fee goes to the store. null = none.
+  final String? packingName;
+  final int packingFeeAmount;
+
   /// AI-design order waiting for the store to confirm the print weight
   /// (and so the price) — it can't be paid yet.
   final bool awaitingMerchantConfirmation;
@@ -538,8 +543,8 @@ class PhysicalOrder {
   /// The items (incl. PPN) without the app fee, before the promo discount.
   int get itemsAmount => (totalAmount ?? 0) - (appFeeAmount ?? 0);
 
-  /// What the customer pays for the order without shipping: items + app fee − promo discount.
-  int get payableItemAmount => itemsAmount + appFeeDue - promoDiscountAmount;
+  /// What the customer pays for the order without shipping: items + app fee + packing − promo discount.
+  int get payableItemAmount => itemsAmount + appFeeDue + packingFeeAmount - promoDiscountAmount;
 
   /// Subtotal and discount with the order's PPN included (PPN isn't shown on its own).
   PpnInclusive get ppn => PpnInclusive.of(subtotal: subtotalAmount ?? 0, discount: discountAmount ?? 0, tax: taxAmount ?? 0);
@@ -554,6 +559,8 @@ class PhysicalOrder {
     this.taxAmount,
     this.appFeeAmount,
     this.notes,
+    this.packingName,
+    this.packingFeeAmount = 0,
     this.awaitingMerchantConfirmation = false,
     this.rating,
     this.ratingNotes,
@@ -592,6 +599,8 @@ class PhysicalOrder {
       taxAmount: json['TaxAmount'] is int ? json['TaxAmount'] as int : int.tryParse('${json['TaxAmount']}'),
       appFeeAmount: json['AppFeeAmount'] is int ? json['AppFeeAmount'] as int : int.tryParse('${json['AppFeeAmount']}'),
       notes: json['Notes']?.toString(),
+      packingName: (json['PackingName']?.toString() ?? '').isEmpty ? null : json['PackingName'].toString(),
+      packingFeeAmount: asInt(json['PackingFeeAmount']) ?? 0,
       awaitingMerchantConfirmation: json['AwaitingMerchantConfirmation'] == true || json['AwaitingMerchantConfirmation'] == 1,
       rating: json['Rating'] is int ? json['Rating'] as int : int.tryParse('${json['Rating']}'),
       ratingNotes: json['RatingNotes']?.toString(),
