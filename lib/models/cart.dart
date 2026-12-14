@@ -12,12 +12,18 @@ class CartProduct {
   final int stock;
   final String? thumbnailPath;
 
+  /// The variant picked (its price, stock and photo are the fields above); null = no variants.
+  final String? variantId;
+  final String? variantName;
+
   const CartProduct({
     required this.id,
     required this.productName,
     required this.price,
     required this.stock,
     this.thumbnailPath,
+    this.variantId,
+    this.variantName,
   });
 
   factory CartProduct.fromJson(Map<String, dynamic> json) => CartProduct(
@@ -26,7 +32,12 @@ class CartProduct {
         price: _asInt(json['Price']),
         stock: _asInt(json['Stock']),
         thumbnailPath: json['ThumbnailPath']?.toString(),
+        variantId: json['VariantId']?.toString(),
+        variantName: json['VariantName']?.toString(),
       );
+
+  /// "Nama Produk (Varian)".
+  String get displayName => variantName != null && variantName!.isNotEmpty ? '$productName ($variantName)' : productName;
 }
 
 /// A generated AI design in the cart, printed by the store chosen on the
@@ -137,7 +148,7 @@ class CartLine {
   /// A penawaran's jasa edit is added once, on top of unit price × quantity.
   int get lineTotal => unitPrice * quantity + (quote?.editServiceFee ?? 0);
 
-  String get displayName => quote?.name ?? design?.name ?? product?.productName ?? 'Item tidak tersedia';
+  String get displayName => quote?.name ?? design?.name ?? product?.displayName ?? 'Item tidak tersedia';
 
   String? get imageUrl {
     if (design != null) return design!.previewUrl;

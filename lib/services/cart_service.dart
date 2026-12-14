@@ -70,6 +70,7 @@ class CartService {
   static Future<CartAddResult> add({
     required String token,
     required String productId,
+    String? variantId,
     int quantity = 1,
     bool replace = false,
   }) async {
@@ -77,7 +78,7 @@ class CartService {
       'POST',
       '/cart/items',
       token: token,
-      body: {'ProductId': productId, 'Quantity': quantity, if (replace) 'Replace': true},
+      body: {'ProductId': productId, 'VariantId': ?variantId, 'Quantity': quantity, if (replace) 'Replace': true},
       fallbackMessage: 'Gagal menambahkan ke keranjang.',
     );
     final data = decoded['data'] as Map<String, dynamic>?;

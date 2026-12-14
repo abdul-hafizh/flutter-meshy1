@@ -10,6 +10,7 @@ import '../services/auth_service.dart' show ApiException;
 import '../services/api_config.dart';
 import '../services/cart_service.dart';
 import '../services/location_gate.dart';
+import '../services/product_service.dart';
 import '../services/chat_service.dart';
 import '../services/tax_config.dart';
 import '../theme/app_theme.dart';
@@ -39,6 +40,66 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   bool _buying = false;
   bool _addingToCart = false;
   bool _openingChat = false;
+
+  /// The product as loaded here (lists don't carry its variants).
+  late Product _product = widget.product;
+  bool _loadingDetail = false;
+
+  /// The variant picked; required when the product has variants.
+  ProductVariant? _variant;
+
+  bool get _needsVariant => _product.hasVariants || _product.variants.isNotEmpty;
+
+  /// Stock of what would be bought: the picked variant, else the product.
+  int get _stock => _variant?.stock ?? _product.stock;
+
+  bool get _inStock => _needsVariant
+      ? (_product.variants.isEmpty ? _product.stock > 0 : _product.variants.any((v) => v.available))
+      : _product.inStock;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDetail();
+  }
+
+  Future<void> _loadDetail() async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    setState(() => _loadingDetail = true);
+    try {
+      final fresh = await ProductService.getById(token: token, productId: widget.product.id);
+      if (!mounted) return;
+      setState(() {
+        _product = fresh;
+        // Only one variant to choose from: pick it.
+        final buyable = fresh.variants.where((v) => v.available).toList();
+        if (fresh.variants.length == 1 && buyable.length == 1) _variant = buyable.first;
+      });
+    } catch (_) {
+      // Keep what the list gave; buying still checks with the server.
+    } finally {
+      if (mounted) setState(() => _loadingDetail = false);
+    }
+  }
+
+  void _pickVariant(ProductVariant v) {
+    setState(() {
+      _variant = _variant?.id == v.id ? null : v;
+      final max = _variant?.stock ?? _product.stock;
+      if (max > 0 && _quantity > max) _quantity = max;
+      if (_quantity < 1) _quantity = 1;
+    });
+  }
+
+  /// True when a variant must be picked first (and says so).
+  bool _variantMissing() {
+    if (!_needsVariant || _variant != null) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_loadingDetail ? 'Memuat varian produk, tunggu sebentar...' : 'Pilih varian produk terlebih dahulu.')),
+    );
+    return true;
+  }
 
   Future<void> _chatWithSeller() async {
     final sellerId = widget.product.sellerId;
@@ -96,6 +157,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Future<void> _buyNow() async {
     final token = context.read<AuthController>().token;
     if (token == null) return;
+    if (_variantMissing()) return;
     if (!await LocationGate.ensureEnabled(context) || !mounted) return;
     setState(() => _buying = true);
     try {
@@ -104,6 +166,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       final added = await CartService.add(
         token: token,
         productId: widget.product.id,
+        variantId: _variant?.id,
         quantity: _quantity,
         replace: true,
       );
@@ -127,9 +190,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Future<void> _addToCart() async {
     final token = context.read<AuthController>().token;
     if (token == null) return;
+    if (_variantMissing()) return;
     setState(() => _addingToCart = true);
     try {
-      final result = await CartService.add(token: token, productId: widget.product.id, quantity: _quantity);
+      final result = await CartService.add(token: token, productId: widget.product.id, variantId: _variant?.id, quantity: _quantity);
       if (!mounted) return;
       context.read<CartController>().setCount(result.count);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
@@ -143,8 +207,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final product = widget.product;
+    final product = _product;
     final hasSeller = product.sellerId != null && product.sellerId!.isNotEmpty;
+    final inStock = _inStock;
+    // Price of what would be bought: the picked variant, else the product ("mulai …" with variants).
+    final unitPrice = _variant?.price ?? (_needsVariant ? null : product.price);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -165,6 +232,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               paths: product.images.isNotEmpty
                   ? product.images
                   : [if (product.thumbnailPath != null && product.thumbnailPath!.isNotEmpty) product.thumbnailPath!],
+              // A variant's own photo comes to the front when it's picked.
+              focus: _variant?.imagePath,
             ),
             const SizedBox(height: 18),
             Text(
@@ -197,18 +266,52 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ],
             const SizedBox(height: 14),
             Text(
-              product.priceLabel,
+              _variant?.priceLabel ?? product.priceLabel,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.orangeDeep),
             ),
             const SizedBox(height: 4),
             Text(
-              product.inStock ? 'Stok tersedia: ${product.stock}' : 'Stok habis',
+              !inStock
+                  ? 'Stok habis'
+                  : _variant != null
+                      ? 'Stok ${_variant!.name}: ${_variant!.stock}'
+                      : 'Stok tersedia: ${product.stock}',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: product.inStock ? AppColors.success : Colors.redAccent,
+                color: inStock ? AppColors.success : Colors.redAccent,
               ),
             ),
+            if (product.variants.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(
+                _variant == null ? 'Pilih Varian' : 'Varian: ${_variant!.name}',
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final v in product.variants)
+                    ChoiceChip(
+                      label: Text(v.available ? v.name : '${v.name} (habis)'),
+                      selected: _variant?.id == v.id,
+                      onSelected: v.available ? (_) => _pickVariant(v) : null,
+                      selectedColor: AppColors.purple.withValues(alpha: 0.14),
+                      labelStyle: TextStyle(
+                        fontSize: 13,
+                        fontWeight: _variant?.id == v.id ? FontWeight.w700 : FontWeight.w500,
+                        color: v.available ? AppColors.textPrimary : AppColors.textFaint,
+                      ),
+                      side: BorderSide(color: _variant?.id == v.id ? AppColors.purple : AppColors.border),
+                    ),
+                ],
+              ),
+            ] else if (_needsVariant && _loadingDetail) ...[
+              const SizedBox(height: 18),
+              const LinearProgressIndicator(minHeight: 2),
+            ],
             if (product.description != null && product.description!.trim().isNotEmpty) ...[
               const SizedBox(height: 18),
               const Text(
@@ -222,11 +325,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ),
             ],
             const SizedBox(height: 22),
-            if (product.inStock && product.sellerStatus?.isClosed == true) ...[
+            if (inStock && product.sellerStatus?.isClosed == true) ...[
               ClosedStoreNotice(status: product.sellerStatus),
               const SizedBox(height: 14),
             ],
-            if (product.inStock) ...[
+            if (inStock) ...[
               Row(
                 children: [
                   const Text(
@@ -236,7 +339,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   const Spacer(),
                   _QuantityStepper(
                     quantity: _quantity,
-                    max: product.stock,
+                    max: _stock,
                     onChanged: (v) => setState(() => _quantity = v),
                   ),
                 ],
@@ -249,13 +352,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         sticky: true,
         onChat: hasSeller ? _chatWithSeller : null,
         chatting: _openingChat,
-        onAddToCart: product.inStock ? _addToCart : null,
+        onAddToCart: inStock ? _addToCart : null,
         addingToCart: _addingToCart,
-        onBuy: product.inStock ? _buyNow : null,
+        onBuy: inStock ? _buyNow : null,
         buying: _buying,
-        buyLabel: product.inStock ? 'Beli Sekarang' : 'Stok Habis',
-        // Same rounding as the cart: PPN on the line total.
-        priceLabel: product.inStock ? rupiahLabel(TaxConfig.withPpn(product.price * _quantity)) : null,
+        buyLabel: inStock ? 'Beli Sekarang' : 'Stok Habis',
+        // Same rounding as the cart: PPN on the line total. No total until a variant is picked.
+        priceLabel: inStock && unitPrice != null ? rupiahLabel(TaxConfig.withPpn(unitPrice * _quantity)) : null,
       ),
     );
   }
@@ -265,7 +368,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 class _ProductGallery extends StatefulWidget {
   final List<String> paths;
 
-  const _ProductGallery({required this.paths});
+  /// Photo to bring to the front (the picked variant's), if it's one of [paths].
+  final String? focus;
+
+  const _ProductGallery({required this.paths, this.focus});
 
   @override
   State<_ProductGallery> createState() => _ProductGalleryState();
@@ -274,6 +380,15 @@ class _ProductGallery extends StatefulWidget {
 class _ProductGalleryState extends State<_ProductGallery> {
   final PageController _controller = PageController();
   int _index = 0;
+
+  @override
+  void didUpdateWidget(covariant _ProductGallery old) {
+    super.didUpdateWidget(old);
+    final i = widget.focus == null ? -1 : widget.paths.indexOf(widget.focus!);
+    if (widget.focus != old.focus && i >= 0 && _controller.hasClients) {
+      _controller.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+  }
 
   @override
   void dispose() {

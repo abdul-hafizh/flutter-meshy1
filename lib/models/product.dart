@@ -3,6 +3,48 @@ import '../services/api_config.dart';
 import '../services/tax_config.dart';
 import 'operating_status.dart';
 
+int _toInt(dynamic v) => v is int ? v : (v is num ? v.round() : int.tryParse('$v') ?? 0);
+
+/// "Rp 12.345" with PPN included — what the customer sees.
+String _ppnRupiah(int price) {
+  final s = TaxConfig.withPpn(price).toString();
+  final buf = StringBuffer();
+  for (int i = 0; i < s.length; i++) {
+    final posFromEnd = s.length - i;
+    buf.write(s[i]);
+    if (posFromEnd > 1 && posFromEnd % 3 == 1) buf.write('.');
+  }
+  return 'Rp $buf';
+}
+
+/// One varian of a [Product] ("Merah", "Biru Besar", …) with its own
+/// weight, price, stock and photo (one of the product's photos).
+class ProductVariant {
+  final String id;
+  final String name;
+  final int? weight;
+
+  /// Null = no price yet (can't be bought).
+  final int? price;
+  final int stock;
+  final String? imagePath;
+
+  const ProductVariant({required this.id, required this.name, this.weight, this.price, this.stock = 0, this.imagePath});
+
+  factory ProductVariant.fromJson(Map<String, dynamic> json) => ProductVariant(
+        id: json['Id']?.toString() ?? '',
+        name: json['VariantName']?.toString() ?? '',
+        weight: json['Weight'] == null ? null : _toInt(json['Weight']),
+        price: json['Price'] == null ? null : _toInt(json['Price']),
+        stock: _toInt(json['Stock']),
+        imagePath: (json['ImagePath']?.toString().isNotEmpty ?? false) ? json['ImagePath'].toString() : null,
+      );
+
+  bool get available => stock > 0 && price != null;
+
+  String get priceLabel => price == null ? 'Harga belum tersedia' : _ppnRupiah(price!);
+}
+
 /// A ready-made product a merchant sells directly (already priced, with
 /// stock) — distinct from an [AiModel] job, which is a customer's own custom
 /// 3D-print request. Backed by the backend's `Products` table.
@@ -33,6 +75,13 @@ class Product {
   final int soldGrams;
   final int soldUnits;
 
+  /// Varian produk. With variants, [price] is the cheapest one ("mulai dari"),
+  /// [priceMax] the most expensive and [stock] all of them together. The list
+  /// only says [hasVariants]; [variants] comes with the product's own detail.
+  final bool hasVariants;
+  final int? priceMax;
+  final List<ProductVariant> variants;
+
   const Product({
     required this.id,
     required this.productName,
@@ -51,6 +100,9 @@ class Product {
     this.ratingCount = 0,
     this.soldGrams = 0,
     this.soldUnits = 0,
+    this.hasVariants = false,
+    this.priceMax,
+    this.variants = const [],
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
@@ -76,6 +128,11 @@ class Product {
       ratingCount: int.tryParse('${json['RatingCount'] ?? 0}') ?? 0,
       soldGrams: (json['SoldGrams'] is num ? (json['SoldGrams'] as num).round() : int.tryParse('${json['SoldGrams']}')) ?? 0,
       soldUnits: (json['SoldUnits'] is num ? (json['SoldUnits'] as num).round() : int.tryParse('${json['SoldUnits']}')) ?? 0,
+      hasVariants: json['HasVariants'] == true,
+      priceMax: json['PriceMax'] == null ? null : _toInt(json['PriceMax']),
+      variants: json['Variants'] is List
+          ? (json['Variants'] as List).whereType<Map<String, dynamic>>().map(ProductVariant.fromJson).toList()
+          : const [],
     );
   }
 
@@ -89,16 +146,11 @@ class Product {
   /// card shows grams): "12 terjual" / "1.2rb terjual"; null = not sold yet.
   String? get soldLabel => soldUnits > 0 ? '${shortCount(soldUnits)} terjual' : null;
 
-  /// The price with PPN included — what the customer sees.
+  /// The price with PPN included — what the customer sees. With variants of
+  /// different prices: "mulai Rp …" (the cheapest).
   String get priceLabel {
-    final s = TaxConfig.withPpn(price).toString();
-    final buf = StringBuffer();
-    for (int i = 0; i < s.length; i++) {
-      final posFromEnd = s.length - i;
-      buf.write(s[i]);
-      if (posFromEnd > 1 && posFromEnd % 3 == 1) buf.write('.');
-    }
-    return 'Rp $buf';
+    final label = _ppnRupiah(price);
+    return hasVariants && (priceMax ?? price) > price ? 'mulai $label' : label;
   }
 }
 

@@ -122,6 +122,7 @@ class OrderService {
   static Future<PhysicalOrder> createFromProduct({
     required String token,
     required String productId,
+    String? variantId,
     int quantity = 1,
   }) async {
     http.Response res;
@@ -130,7 +131,7 @@ class OrderService {
           .post(
             _uri('/orders/from-product'),
             headers: _headers(token),
-            body: jsonEncode({'ProductId': productId, 'Quantity': quantity}),
+            body: jsonEncode({'ProductId': productId, 'VariantId': ?variantId, 'Quantity': quantity}),
           )
           .timeout(const Duration(seconds: 20));
     } catch (_) {

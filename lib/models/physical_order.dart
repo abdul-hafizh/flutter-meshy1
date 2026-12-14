@@ -68,10 +68,12 @@ class OrderProductInfo {
 
   const OrderProductInfo({required this.id, required this.name, this.thumbnailUrl, this.price});
 
-  factory OrderProductInfo.fromJson(Map<String, dynamic> json) {
+  /// [variantName]: the order line's varian (snapshot) — shown as "Nama Produk (Varian)".
+  factory OrderProductInfo.fromJson(Map<String, dynamic> json, {String? variantName}) {
+    final name = json['ProductName']?.toString() ?? 'Produk';
     return OrderProductInfo(
       id: json['Id']?.toString() ?? '',
-      name: json['ProductName']?.toString() ?? 'Produk',
+      name: variantName != null && variantName.isNotEmpty ? '$name ($variantName)' : name,
       thumbnailUrl: json['ThumbnailPath']?.toString(),
       price: json['Price'] is int ? json['Price'] as int : int.tryParse('${json['Price']}'),
     );
@@ -139,7 +141,9 @@ class PhysicalOrderItem {
       quantity: json['Quantity'] is int ? json['Quantity'] as int : int.tryParse('${json['Quantity']}'),
       unitPrice: json['UnitPrice'] is int ? json['UnitPrice'] as int : int.tryParse('${json['UnitPrice']}'),
       aiModel: aiJson != null ? AiModel.fromJson(aiJson) : null,
-      product: json['Product'] is Map<String, dynamic> ? OrderProductInfo.fromJson(json['Product'] as Map<String, dynamic>) : null,
+      product: json['Product'] is Map<String, dynamic>
+          ? OrderProductInfo.fromJson(json['Product'] as Map<String, dynamic>, variantName: json['VariantName']?.toString())
+          : null,
       aiOwnerUserId: jobJson?['UserId']?.toString(),
       aiPrompt: jobJson?['Prompt']?.toString(),
       aiJobId: jobJson?['Id']?.toString(),
