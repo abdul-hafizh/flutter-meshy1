@@ -88,8 +88,8 @@ class PlayBillingService {
       debugPrint('Play Billing: products not found ${response.notFoundIDs}');
     }
     // Fixed packages smallest first, the free-amount product last.
-    int order(ProductDetails p) => p.id == customAmountProductId ? 1 << 30 : quantityOf(p.id);
-    final products = [...response.productDetails]..sort((a, b) => order(a).compareTo(order(b)));
+    // Smallest package first (token_5, then token_30, token_50).
+    final products = [...response.productDetails]..sort((a, b) => quantityOf(a.id).compareTo(quantityOf(b.id)));
     return products;
   }
 

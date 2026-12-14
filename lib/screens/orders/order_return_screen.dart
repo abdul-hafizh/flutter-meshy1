@@ -9,6 +9,7 @@ import '../../services/order_return_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
 import '../../widgets/gradient_button.dart';
+import '../../widgets/orders/refund_chat_note.dart';
 
 /// "Ajukan Pengembalian": reason, what went wrong and photos of the item.
 /// Pops true once the request is sent.
@@ -165,14 +166,25 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
                 Text(
-                  widget.order.orderNumber ?? 'Pesanan',
+                  widget.order.titleFor(customerUserId: context.read<AuthController>().user?.id),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
                 ),
-                const SizedBox(height: 4),
+                if (widget.order.orderNumber != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    widget.order.orderNumber!,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                  ),
+                ],
+                const SizedBox(height: 6),
                 Text(
                   'Toko akan meninjau pengajuanmu. Pengembalian bisa diajukan sampai ${options.windowDays} hari setelah pesanan selesai.',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                 ),
+                const SizedBox(height: 12),
+                RefundViaChatNote(merchantId: widget.order.merchant?.id),
                 const SizedBox(height: 12),
                 _ReturnPolicyCard(
                   preview: _preview,

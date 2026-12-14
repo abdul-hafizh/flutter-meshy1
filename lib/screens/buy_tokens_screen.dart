@@ -254,11 +254,11 @@ class _BuyTokensScreenState extends State<BuyTokensScreen> with WidgetsBindingOb
             else if (_usePlay)
               for (final product in _playProducts) ...[
                 _PackageCard(
-                  title: product.id == PlayBillingService.customAmountProductId
-                      ? 'Jumlah Bebas'
-                      : '${PlayBillingService.quantityOf(product.id)} Token',
+                  // token_5 is the smallest package; Google Play lets the buyer
+                  // raise its quantity (multiples of 5) on the purchase sheet.
+                  title: '${PlayBillingService.quantityOf(product.id)} Token',
                   priceLabel: product.id == PlayBillingService.customAmountProductId
-                      ? '${product.price} per 5 token · atur jumlahnya (kelipatan 5) di layar Google Play'
+                      ? '${product.price} · bisa beli kelipatan 5 di layar Google Play'
                       : product.price,
                   selected: product.id == _selectedProductId,
                   onTap: () => setState(() => _selectedProductId = product.id),

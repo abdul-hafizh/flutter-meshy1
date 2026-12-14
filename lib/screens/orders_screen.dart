@@ -725,7 +725,9 @@ class _PhysicalOrderCard extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            order.orderNumber ?? 'Pesanan',
+                            order.titleFor(customerUserId: context.read<AuthController>().user?.id),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                           ),
                         ),
@@ -744,7 +746,12 @@ class _PhysicalOrderCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(_formatDate(order.createdAt), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                    Text(
+                      [if (order.orderNumber != null) order.orderNumber!, _formatDate(order.createdAt)].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       order.awaitingMerchantConfirmation && !order.isPaid

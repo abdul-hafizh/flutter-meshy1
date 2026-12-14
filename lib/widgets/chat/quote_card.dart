@@ -200,6 +200,7 @@ class _QuoteCardState extends State<_QuoteCard> {
           if (editFee > 0) _row('Jasa edit', rupiahLabel(editFee)),
           if (_int('discountAmount') > 0) _row('Diskon membership', '-${rupiahLabel(_int('discountAmount'))}'),
           if (_int('taxAmount') > 0) _row('PPN', rupiahLabel(_int('taxAmount'))),
+          if (_int('serviceChargeAmount') > 0) _row('Service charge (termasuk PPN)', rupiahLabel(_int('serviceChargeAmount'))),
           if (_int('appFeeAmount') > 0) _row('Biaya jasa aplikasi', rupiahLabel(_int('appFeeAmount'))),
           const Divider(height: 14),
           _row('Total', rupiahLabel(_int('payableAmount')), bold: true),

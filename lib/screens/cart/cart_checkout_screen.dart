@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/cart.dart';
 import '../../models/payment_method.dart';
+import '../../models/physical_order.dart' show serviceChargeLabelFor;
 import '../../models/shipping_catalog.dart';
 import '../../models/shipping_rate.dart';
 import '../../models/user_address.dart';
@@ -716,6 +717,9 @@ class _StoreCheckoutCard extends StatelessWidget {
           _priceRow('Harga barang', rupiahLabel(ppn.subtotal)),
           if (group.discountAmount > 0)
             _priceRow('Diskon membership', '-${rupiahLabel(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
+          // Service charge (to Petope), its PPN included — already in totalAmount.
+          if (group.serviceChargeAmount > 0)
+            _priceRow(serviceChargeLabelFor(group.serviceChargePercent), rupiahLabel(group.serviceChargeAmount)),
           _priceRow(
             'Ongkos kirim',
             ship.isPickup ? 'Gratis' : (ship.rate != null ? rupiahLabel(ship.rate!.price) : '-'),
@@ -769,7 +773,9 @@ class _GrandTotalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = groups.fold(0, (sum, g) => sum + g.totalAmount);
+    // Service charge shown on its own row, so it's left out of "Total belanja".
+    final serviceCharge = groups.fold(0, (sum, g) => sum + g.serviceChargeAmount);
+    final items = groups.fold(0, (sum, g) => sum + g.totalAmount) - serviceCharge;
     final shipping = groups.fold(0, (sum, g) => sum + shippingOf(g).shippingCost);
     final promo = groups.fold(0, (sum, g) => sum + g.promoDiscount);
     final packing = groups.fold(0, (sum, g) => sum + packingOf(g));
@@ -784,6 +790,7 @@ class _GrandTotalCard extends StatelessWidget {
       child: Column(
         children: [
           _row('Total belanja (${groups.length} toko)', rupiahLabel(items)),
+          if (serviceCharge > 0) _row('Service charge', rupiahLabel(serviceCharge)),
           _row('Total ongkos kirim', rupiahLabel(shipping)),
           if (anyPacking) _row('Total packing', rupiahLabel(packing)),
           if (appFee > 0) _row('Biaya jasa aplikasi', rupiahLabel(appFee)),

@@ -525,6 +525,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             if (hasBreakdown) ...[
                               _priceRow('Harga Barang', _rupiah(ppn.subtotal)),
                               if (discountAmount > 0) _priceRow(order.tierDiscountLabel, '-${_rupiah(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
+                              if (order.serviceChargeAmount > 0) _priceRow(order.serviceChargeLabel, _rupiah(order.serviceChargeAmount)),
                             ] else
                               _priceRow('Harga Barang', _rupiah(itemAmount)),
                             if (appFee > 0) _priceRow('Biaya Jasa Aplikasi', _rupiah(appFee)),

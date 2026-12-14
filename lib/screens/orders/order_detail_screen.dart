@@ -21,6 +21,7 @@ import '../../widgets/print_file_thumb.dart';
 import '../../widgets/store_presence.dart';
 import '../../widgets/chat/print_file_sheet.dart' show ReferenceImageStrip;
 import '../../widgets/gradient_button.dart';
+import '../../widgets/orders/refund_chat_note.dart';
 import '../../widgets/store_picker.dart' show StoreSummaryTile;
 import '../../widgets/store_status.dart';
 import 'checkout_screen.dart';
@@ -237,6 +238,8 @@ class _OrderDetailViewState extends State<OrderDetailView> {
   Future<void> _openReturnForm() async {
     final order = _order;
     if (order == null) return;
+    // DOKU payout isn't available: the refund is settled with the store over chat.
+    if (!await confirmRefundViaChat(context) || !mounted) return;
     final sent = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => OrderReturnScreen(order: order)));
     if (sent == true && mounted) await _load();
   }
@@ -324,11 +327,26 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    order.orderNumber ?? 'Pesanan',
-                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        order.titleFor(customerUserId: context.read<AuthController>().user?.id),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                                      ),
+                                      if (order.orderNumber != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          order.orderNumber!,
+                                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
+                                const SizedBox(width: 10),
                                 if (order.status != null) _StatusPill(status: order.status!, label: order.statusLabel),
                               ],
                             ),
@@ -649,6 +667,10 @@ class _ReturnSection extends StatelessWidget {
           if (r.adminNote != null && r.adminNote!.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('Catatan Petope: ${r.adminNote}', style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
+          ],
+          if (r.status != 'REJECTED' && r.status != 'REFUNDED') ...[
+            const SizedBox(height: 10),
+            RefundViaChatNote(merchantId: order.merchant?.id),
           ],
           if (r.awaitingShipBack) ...[
             const SizedBox(height: 10),
@@ -1074,7 +1096,7 @@ class _ShipmentCardState extends State<_ShipmentCard> {
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
             ),
             const SizedBox(height: 4),
-            Text('Status: ${_result?.status ?? shipment.statusLabel}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+            Text('Status: ${_result == null ? shipment.statusLabel : (_result!.statusLabel ?? shipmentStatusLabelFor(_result!.status))}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             if (shipment.trackingNumber != null && shipment.trackingNumber!.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -1344,6 +1366,7 @@ class _ActionArea extends StatelessWidget {
                   _priceRow('Harga Barang', rupiah(ppn.subtotal)),
                   if (order.editServiceTotal > 0) _priceRow('• termasuk Jasa Edit', rupiah(order.editServiceTotal)),
                   if (discountAmount > 0) _priceRow(order.tierDiscountLabel, '-${rupiah(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
+                  if (order.serviceChargeAmount > 0) _priceRow(order.serviceChargeLabel, rupiah(order.serviceChargeAmount)),
                   if (appFee > 0) _priceRow('Biaya Jasa Aplikasi', rupiah(appFee)),
                   if (order.packingName != null)
                     _priceRow('Packing (${order.packingName})', order.packingFeeAmount == 0 ? 'Gratis' : rupiah(order.packingFeeAmount)),
@@ -1385,6 +1408,31 @@ class _ActionArea extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _ShipmentCard(shipment: shipment),
+        // Service charge paid to Petope (PPN included) — also on the invoice.
+        if (order.serviceChargeAmount > 0) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.receipt_long_outlined, size: 18, color: AppColors.purple),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${order.serviceChargeLabel} · termasuk PPN',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                  ),
+                ),
+                Text(rupiah(order.serviceChargeAmount), style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+              ],
+            ),
+          ),
+        ],
         if (order.packingName != null) ...[
           const SizedBox(height: 10),
           Container(

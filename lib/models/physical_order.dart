@@ -254,7 +254,7 @@ class ShipmentInfo {
         _ => 'Sedang disiapkan toko',
       };
     }
-    return status;
+    return shipmentStatusLabelFor(status);
   }
 }
 
@@ -486,6 +486,14 @@ class PhysicalOrder {
   final String? packingName;
   final int packingFeeAmount;
 
+  /// Service charge the customer pays Petope (% of the price after discount),
+  /// its PPN included — already part of [totalAmount]. 0 = none.
+  final int serviceChargeAmount;
+  final double serviceChargePercent;
+
+  /// "Service Charge (5%)" — the row label.
+  String get serviceChargeLabel => serviceChargeLabelFor(serviceChargePercent);
+
   /// AI-design order waiting for the store to confirm the print weight
   /// (and so the price) — it can't be paid yet.
   final bool awaitingMerchantConfirmation;
@@ -540,7 +548,7 @@ class PhysicalOrder {
   /// so far — what paying it will add (the backend sets it on the payment).
   int get appFeeDue => (appFeeAmount ?? 0) > 0 || isPaid || isCompleted ? (appFeeAmount ?? 0) : TaxConfig.appFee;
 
-  /// The items (incl. PPN) without the app fee, before the promo discount.
+  /// The items (incl. PPN and the service charge) without the app fee, before the promo discount.
   int get itemsAmount => (totalAmount ?? 0) - (appFeeAmount ?? 0);
 
   /// What the customer pays for the order without shipping: items + app fee + packing − promo discount.
@@ -561,6 +569,8 @@ class PhysicalOrder {
     this.notes,
     this.packingName,
     this.packingFeeAmount = 0,
+    this.serviceChargeAmount = 0,
+    this.serviceChargePercent = 0,
     this.awaitingMerchantConfirmation = false,
     this.rating,
     this.ratingNotes,
@@ -601,6 +611,8 @@ class PhysicalOrder {
       notes: json['Notes']?.toString(),
       packingName: (json['PackingName']?.toString() ?? '').isEmpty ? null : json['PackingName'].toString(),
       packingFeeAmount: asInt(json['PackingFeeAmount']) ?? 0,
+      serviceChargeAmount: (asInt(json['ServiceChargeAmount']) ?? 0) + (asInt(json['ServiceChargeTaxAmount']) ?? 0),
+      serviceChargePercent: double.tryParse('${json['ServiceChargePercent'] ?? ''}') ?? 0,
       awaitingMerchantConfirmation: json['AwaitingMerchantConfirmation'] == true || json['AwaitingMerchantConfirmation'] == 1,
       rating: json['Rating'] is int ? json['Rating'] as int : int.tryParse('${json['Rating']}'),
       ratingNotes: json['RatingNotes']?.toString(),
@@ -683,6 +695,15 @@ class PhysicalOrder {
     return const OrderDisplay(kind: OrderKind.custom, title: kItemCategoryPrintFile);
   }
 
+  /// Main title of an order (list card, detail header): the product name
+  /// (or its category for AI designs / print files), plus "+N lainnya" when
+  /// the order holds more products. The order number is shown under it.
+  String titleFor({String? customerUserId}) {
+    final title = display(customerUserId: customerUserId).title;
+    final others = items.length - 1;
+    return others > 0 ? '$title +$others lainnya' : title;
+  }
+
   bool get isPriced => (totalAmount ?? 0) > 0;
 
   /// e.g. "Diskon Tier Gold (10%)" — derived from the stored amounts, so it
@@ -741,3 +762,24 @@ class PhysicalOrder {
     };
   }
 }
+
+/// "Service Charge (5%)" / "Service Charge (2,5%)" — the label of the
+/// service-charge row (its PPN included in the amount).
+String serviceChargeLabelFor(double percent) {
+  if (percent <= 0) return 'Service Charge';
+  final pct = percent == percent.roundToDouble()
+      ? percent.round().toString()
+      : percent.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceAll('.', ',');
+  return 'Service Charge ($pct%)';
+}
+
+/// Shipment.Status buckets in words (same as api-meshy utils/trackingText).
+String shipmentStatusLabelFor(String status) => switch (status.toUpperCase()) {
+      'PENDING' => 'Menunggu kurir',
+      'SHIPPED' => 'Sudah dijemput kurir',
+      'IN_TRANSIT' => 'Dalam perjalanan',
+      'DELIVERED' => 'Sudah diterima',
+      'CANCELLED' => 'Dibatalkan',
+      'RETURNED' => 'Dikembalikan ke toko',
+      _ => status,
+    };

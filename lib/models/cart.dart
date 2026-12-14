@@ -270,6 +270,10 @@ class CartCheckoutGroup {
   final int taxAmount;
   final int appFeeAmount;
 
+  /// Service charge (customer → Petope) with its PPN — already in [totalAmount].
+  final int serviceChargeAmount;
+  final double serviceChargePercent;
+
   /// Item total incl. fees and discount, before shipping.
   final int totalAmount;
 
@@ -296,6 +300,8 @@ class CartCheckoutGroup {
     required this.discountAmount,
     required this.taxAmount,
     required this.appFeeAmount,
+    this.serviceChargeAmount = 0,
+    this.serviceChargePercent = 0,
     required this.totalAmount,
     this.promoDiscount = 0,
     this.promoTitle,
@@ -320,6 +326,8 @@ class CartCheckoutGroup {
       discountAmount: _asInt(json['DiscountAmount']),
       taxAmount: _asInt(json['TaxAmount']),
       appFeeAmount: _asInt(json['AppFeeAmount']),
+      serviceChargeAmount: _asInt(json['ServiceChargeAmount']) + _asInt(json['ServiceChargeTaxAmount']),
+      serviceChargePercent: double.tryParse('${json['ServiceChargePercent'] ?? ''}') ?? 0,
       totalAmount: _asInt(json['TotalAmount']),
       packageWeightGrams: weight == null ? null : _asInt(weight['grams']),
       packageWeightSource: weight?['source']?.toString(),

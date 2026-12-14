@@ -6,9 +6,12 @@ import 'api_config.dart';
 
 class ShipmentTrackingResult {
   final String status;
+
+  /// [status] in words, from the backend (Bahasa Indonesia).
+  final String? statusLabel;
   final List<TrackingEvent> history;
 
-  const ShipmentTrackingResult({required this.status, required this.history});
+  const ShipmentTrackingResult({required this.status, this.statusLabel, required this.history});
 }
 
 /// Pulls live courier tracking from Biteship for an already-booked shipment
@@ -33,6 +36,10 @@ class ShipmentTrackingService {
     final decoded = decodeApiResponse(res, fallbackMessage: 'Gagal memuat tracking, coba lagi.');
     final data = decoded['data'] as Map<String, dynamic>;
     final history = (data['history'] as List<dynamic>? ?? []).map((e) => TrackingEvent.fromJson(e as Map<String, dynamic>)).toList();
-    return ShipmentTrackingResult(status: data['status']?.toString() ?? 'PENDING', history: history);
+    return ShipmentTrackingResult(
+      status: data['status']?.toString() ?? 'PENDING',
+      statusLabel: data['statusLabel']?.toString(),
+      history: history,
+    );
   }
 }

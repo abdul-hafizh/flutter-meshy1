@@ -32,6 +32,14 @@ class MarketScreenState extends State<MarketScreen> {
   final _scrollController = ScrollController();
   Timer? _debounce;
 
+  /// Backend `sort`: null = newest first, `price_asc`, `price_desc`.
+  String? _sort;
+  static const _sortOptions = <(String?, String)>[
+    (null, 'Terbaru'),
+    ('price_asc', 'Termurah'),
+    ('price_desc', 'Termahal'),
+  ];
+
   List<Product>? _products;
   int _page = 1;
   bool _hasMore = false;
@@ -84,6 +92,7 @@ class MarketScreenState extends State<MarketScreen> {
         isPublished: true,
         search: _searchController.text,
         sellerName: _storeController.text,
+        sort: _sort,
         page: 1,
         limit: _pageSize,
       );
@@ -113,6 +122,7 @@ class MarketScreenState extends State<MarketScreen> {
         isPublished: true,
         search: _searchController.text,
         sellerName: _storeController.text,
+        sort: _sort,
         page: _page + 1,
         limit: _pageSize,
       );
@@ -212,6 +222,31 @@ class MarketScreenState extends State<MarketScreen> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (value, label) in _sortOptions)
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _sort == value,
+                    showCheckmark: false,
+                    selectedColor: AppColors.purple.withValues(alpha: 0.12),
+                    labelStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _sort == value ? AppColors.purple : AppColors.textSecondary,
+                    ),
+                    side: BorderSide(color: _sort == value ? AppColors.purple : AppColors.border),
+                    onSelected: (_) {
+                      if (_sort == value) return;
+                      setState(() => _sort = value);
+                      _loadProducts();
+                    },
+                  ),
+              ],
             ),
             // Only Barang Jadi is sold here (file via prompt / siap print are the
             // customer's own), so there's no kategori to pick.
