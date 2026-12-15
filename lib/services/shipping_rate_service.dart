@@ -42,9 +42,9 @@ class ShippingQuote {
     this.instantNote,
   });
 
-  /// Message when no courier came back: an oversize package had no cargo courier.
+  /// Message when no courier came back: an oversize package (too long, too big or too many pcs) had no cargo courier.
   String get emptyMessage => oversizeNote != null
-      ? 'Tidak ada kurir kargo untuk rute ini. Barang lebih dari 1,5 m — pilih Ambil di Toko.'
+      ? 'Tidak ada kurir kargo untuk rute ini. Paket terlalu besar atau jumlahnya terlalu banyak untuk kurir reguler — pilih Ambil di Toko.'
       : 'Tidak ada kurir yang tersedia untuk rute ini.';
 }
 
