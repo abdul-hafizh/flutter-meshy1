@@ -7,6 +7,8 @@ import '../services/product_service.dart';
 import '../services/promotion_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cart_icon_button.dart';
+import '../widgets/home/all_stores_section.dart';
+import '../widgets/home/beta_notice.dart';
 import '../widgets/home/delivery_address_bar.dart';
 import '../widgets/home/nearby_stores_section.dart';
 import '../widgets/home/promo_popup.dart';
@@ -31,19 +33,39 @@ class HomeScreen extends StatefulWidget {
 }
 
 class HomeScreenState extends State<HomeScreen> {
-  /// Called when the Home tab is opened again — refreshes "Produk Siap Checkout".
+  /// Called when the Home tab is opened again — refreshes "Produk Siap Checkout" and "Semua Toko".
   Future<void> reload() async {
     _startKey.currentState?.reload();
+    _storesKey.currentState?.reload();
     await _loadProducts();
   }
 
   List<Product>? _readyProducts;
   final _startKey = GlobalKey<StartOptionsState>();
+  final _storesKey = GlobalKey<AllStoresSectionState>();
+  final _scrollController = ScrollController();
   bool _loadingProducts = true;
   String? _loadError;
 
   /// The promo pop-up shows once per app launch (not on every return to Home).
   static bool _promoShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  // Near the bottom: the next stores of "Semua Toko".
+  void _onScroll() {
+    if (_scrollController.position.extentAfter < 300) _storesKey.currentState?.showMore();
+  }
 
   @override
   void didChangeDependencies() {
@@ -95,139 +117,155 @@ class HomeScreenState extends State<HomeScreen> {
 
     return SafeArea(
       bottom: false,
-      child: ListView(
+      // Not a ListView: it would drop sections scrolled out of view, and they
+      // would reload (and jump) when scrolling back up from "Semua Toko".
+      child: SingleChildScrollView(
+        controller: _scrollController,
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Selamat datang,',
-                    style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
-                  ),
-                  Text(
-                    firstName,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  TokenBalanceBadge(
-                    credits: user?.credits ?? 0,
-                    onTap: kTokenPurchaseEnabled
-                        ? () => Navigator.of(context).push(
-                              MaterialPageRoute(builder: (_) => const BuyTokensScreen()),
-                            )
-                        : null,
-                  ),
-                  const SizedBox(width: 10),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ChatListScreen()),
-                    ),
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: const BoxDecoration(
-                        gradient: AppColors.brandGradient,
-                        shape: BoxShape.circle,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // A long name is cut off rather than pushing the buttons out.
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Selamat datang,',
+                        style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
                       ),
-                      child: const Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        color: Colors.white,
-                        size: 20,
+                      Text(
+                        firstName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  const CartIconButton(),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // Search across ready-to-buy products only (opens the search page).
-          Material(
-            color: AppColors.surfaceMuted,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ProductSearchScreen()),
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
                 ),
-                child: const Row(
+                const SizedBox(width: 10),
+                Row(
                   children: [
-                    Icon(Icons.search_rounded, size: 20, color: AppColors.textFaint),
-                    SizedBox(width: 10),
-                    Text('Cari di Petope', style: TextStyle(fontSize: 14, color: AppColors.textFaint)),
+                    TokenBalanceBadge(
+                      credits: user?.credits ?? 0,
+                      onTap: kTokenPurchaseEnabled
+                          ? () => Navigator.of(context).push(
+                                MaterialPageRoute(builder: (_) => const BuyTokensScreen()),
+                              )
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const ChatListScreen()),
+                      ),
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: const BoxDecoration(
+                          gradient: AppColors.brandGradient,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const CartIconButton(),
                   ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (kShowBetaNotice) const BetaNotice(),
+            // Search across ready-to-buy products only (opens the search page).
+            Material(
+              color: AppColors.surfaceMuted,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ProductSearchScreen()),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.search_rounded, size: 20, color: AppColors.textFaint),
+                      SizedBox(width: 10),
+                      Text('Cari di Petope', style: TextStyle(fontSize: 14, color: AppColors.textFaint)),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          const DeliveryAddressBar(),
-          const SizedBox(height: 18),
-          // Ways to order (cards from Master Kategori Produk): market, AI prompt, or a ready-to-print file via a store's chat.
-          StartOptions(key: _startKey, onReadyMade: widget.onSeeAllTap, onPrompt: widget.onCreateTap),
-          const SizedBox(height: 26),
-          const NearbyStoresSection(),
-          const SizedBox(height: 26),
-          SectionHeader(title: 'Produk Siap Checkout', actionLabel: 'Lihat Semua', onAction: widget.onSeeAllTap),
-          const SizedBox(height: 12),
-          if (_loadingProducts)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_loadError != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Gagal memuat produk: $_loadError',
-                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            const SizedBox(height: 12),
+            const DeliveryAddressBar(),
+            const SizedBox(height: 18),
+            // Ways to order (cards from Master Kategori Produk): market, AI prompt, or a ready-to-print file via a store's chat.
+            StartOptions(key: _startKey, onReadyMade: widget.onSeeAllTap, onPrompt: widget.onCreateTap),
+            const SizedBox(height: 26),
+            const NearbyStoresSection(),
+            const SizedBox(height: 26),
+            SectionHeader(title: 'Produk Siap Checkout', actionLabel: 'Lihat Semua', onAction: widget.onSeeAllTap),
+            const SizedBox(height: 12),
+            if (_loadingProducts)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_loadError != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Gagal memuat produk: $_loadError',
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
                     ),
-                  ),
-                  TextButton(onPressed: _loadProducts, child: const Text('Coba lagi')),
-                ],
-              ),
-            )
-          else if (_readyProducts == null || _readyProducts!.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                'Belum ada produk siap checkout dari toko.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-            )
-          else
-            for (final p in _readyProducts!) ...[
-              TrendingProductTile(
-                product: p,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p)),
+                    TextButton(onPressed: _loadProducts, child: const Text('Coba lagi')),
+                  ],
                 ),
-              ),
-              if (p != _readyProducts!.last) const SizedBox(height: 10),
-            ],
-        ],
+              )
+            else if (_readyProducts == null || _readyProducts!.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Belum ada produk siap checkout dari toko.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+              )
+            else
+              for (final p in _readyProducts!) ...[
+                TrendingProductTile(
+                  product: p,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p)),
+                  ),
+                ),
+                if (p != _readyProducts!.last) const SizedBox(height: 10),
+              ],
+            const SizedBox(height: 26),
+            // Last on the page: it keeps growing while scrolling.
+            AllStoresSection(key: _storesKey),
+          ],
+        ),
       ),
     );
   }

@@ -37,7 +37,7 @@ class TokenBalanceBadge extends StatelessWidget {
               ),
               const SizedBox(width: 3),
               const Text(
-                'Token',
+                'Token AI',
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
               ),
             ],

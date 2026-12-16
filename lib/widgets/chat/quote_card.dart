@@ -13,6 +13,7 @@ import '../../services/location_gate.dart';
 import '../../services/custom_quote_service.dart';
 import '../../theme/app_theme.dart';
 import '../checkout/shipping_widgets.dart' show rupiahLabel;
+import '../membership_discount_note.dart';
 
 /// Renders `CUSTOM_QUOTE` attachments — a store's penawaran harga from
 /// Pesanan Custom. The customer agrees (it goes into their cart; the order is
@@ -198,7 +199,10 @@ class _QuoteCardState extends State<_QuoteCard> {
           const SizedBox(height: 8),
           _row('Harga barang', rupiahLabel(_int('itemsAmount'))),
           if (editFee > 0) _row('Jasa edit', rupiahLabel(editFee)),
-          if (_int('discountAmount') > 0) _row('Diskon membership', '-${rupiahLabel(_int('discountAmount'))}'),
+          if (_int('discountAmount') > 0) ...[
+            _row('Diskon membership', '-${rupiahLabel(_int('discountAmount'))}'),
+            if (editFee > 0) const MembershipDiscountNote(),
+          ],
           if (_int('taxAmount') > 0) _row('PPN', rupiahLabel(_int('taxAmount'))),
           if (_int('serviceChargeAmount') > 0) _row('Service charge (termasuk PPN)', rupiahLabel(_int('serviceChargeAmount'))),
           if (_int('appFeeAmount') > 0) _row('Biaya jasa aplikasi', rupiahLabel(_int('appFeeAmount'))),

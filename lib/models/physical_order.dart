@@ -546,6 +546,13 @@ class PhysicalOrder {
   /// Discount from a Petope promo (paid by Petope): the one taken once paid,
   /// or — before paying — what the order would get now. 0 = none.
   final int promoDiscountAmount;
+
+  /// "Diskon Membership Gold (10%)" from the backend, null without a discount.
+  final String? discountLabel;
+
+  /// Part of this order is left out of the membership discount (a ready-made
+  /// product or jasa edit next to a 3D product).
+  final bool discountIsPartial;
   final String? promoTitle;
 
   /// Biaya jasa aplikasi: the one on the order, or — not paid yet and none set
@@ -595,6 +602,8 @@ class PhysicalOrder {
     this.canConfirmReceipt = false,
     this.returnDeadline,
     this.promoDiscountAmount = 0,
+    this.discountLabel,
+    this.discountIsPartial = false,
     this.promoTitle,
   });
 
@@ -602,6 +611,8 @@ class PhysicalOrder {
     final promo = json['PromoDiscount'] is Map<String, dynamic> ? json['PromoDiscount'] as Map<String, dynamic> : null;
     int? asInt(dynamic v) => v is int ? v : (v is num ? v.round() : int.tryParse('$v'));
     return PhysicalOrder(
+      discountLabel: json['DiscountLabel']?.toString(),
+      discountIsPartial: json['DiscountPartial'] == true,
       promoDiscountAmount: asInt(promo?['Amount']) ?? asInt(json['PlatformDiscountAmount']) ?? 0,
       promoTitle: promo?['Title']?.toString(),
       id: json['Id']?.toString() ?? '',
@@ -655,13 +666,8 @@ class PhysicalOrder {
   /// ready-made product) — printed after ordering, so no instant courier.
   bool get isMadeToOrder => items.any((i) => i.product == null);
 
-  /// Jasa edit the store priced, summed over the order's designs (0 when none / not yet).
+  /// Jasa edit at the admin's price, summed over the order's items (0 when none / not yet).
   int get editServiceTotal => items.fold(0, (sum, i) => sum + (i.editServiceFee ?? 0));
-
-  /// Unpaid, priced, and the store set a jasa edit price: the customer agrees
-  /// (checkout) or declines (cancels the order).
-  bool get awaitsEditPriceApproval =>
-      editServiceTotal > 0 && !awaitingMerchantConfirmation && !isPaid && !isCompleted && !isCancelled;
 
   /// Title + picture for a list row, covering all three ways an order is
   /// made: a marketplace product, a customer's own AI design, or a
@@ -710,18 +716,9 @@ class PhysicalOrder {
 
   bool get isPriced => (totalAmount ?? 0) > 0;
 
-  /// e.g. "Diskon Tier Gold (10%)" — derived from the stored amounts, so it
-  /// names the tier discount actually applied when the order was priced
-  /// (mirrors tierDiscountLabel in the backend's userTierHelper).
-  String get tierDiscountLabel {
-    final discount = discountAmount ?? 0;
-    final subtotal = subtotalAmount ?? 0;
-    if (discount <= 0 || subtotal <= 0) return 'Diskon Membership';
-    final percent = (discount / subtotal * 100).round();
-    const names = {5: 'Silver', 10: 'Gold', 20: 'Platinum', 30: 'Solitaire'};
-    final name = names[percent];
-    return name != null ? 'Diskon Membership $name ($percent%)' : 'Diskon Membership ($percent%)';
-  }
+  /// e.g. "Diskon Membership Gold (10%)". The percentage is of the 3D
+  /// products only, so it can't be read off the subtotal — the backend names it.
+  String get tierDiscountLabel => discountLabel ?? 'Diskon Membership';
 
   bool get isPaid => payments.any((p) => p.isPaid);
 

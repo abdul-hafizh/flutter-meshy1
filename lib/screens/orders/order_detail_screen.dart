@@ -22,6 +22,7 @@ import '../../widgets/store_presence.dart';
 import '../../widgets/chat/print_file_sheet.dart' show ReferenceImageStrip;
 import '../../widgets/gradient_button.dart';
 import '../../widgets/orders/refund_chat_note.dart';
+import '../../widgets/membership_discount_note.dart';
 import '../../widgets/store_picker.dart' show StoreSummaryTile;
 import '../../widgets/store_status.dart';
 import 'checkout_screen.dart';
@@ -173,17 +174,11 @@ class _OrderDetailViewState extends State<OrderDetailView> {
     final token = _token;
     final order = _order;
     if (token == null || order == null) return;
-    // The store priced the jasa edit the customer asked for — cancelling now means not agreeing to it.
-    final decliningEdit = order.awaitsEditPriceApproval;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(decliningEdit ? 'Tidak setuju dengan harga jasa edit?' : 'Batalkan pesanan?'),
-        content: Text(
-          decliningEdit
-              ? 'Pesanan akan dibatalkan dan toko diberi tahu. Pesanan yang dibatalkan tidak bisa dipulihkan.'
-              : 'Pesanan yang dibatalkan tidak bisa dipulihkan.',
-        ),
+        title: const Text('Batalkan pesanan?'),
+        content: const Text('Pesanan yang dibatalkan tidak bisa dipulihkan.'),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Tidak')),
           TextButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Ya, Batalkan')),
@@ -197,7 +192,6 @@ class _OrderDetailViewState extends State<OrderDetailView> {
       await OrderService.cancel(
         token: token,
         orderId: order.id,
-        reason: decliningEdit ? 'Customer tidak setuju dengan harga jasa edit' : null,
       );
       await _load();
     } on ApiException catch (e) {
@@ -375,7 +369,7 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                                     child: Text(
                                       order.editServiceTotal > 0
                                           ? 'Jasa edit: ${rupiahLabel(order.editServiceTotal)} (sudah termasuk di total)'
-                                          : 'Jasa edit: menunggu harga dari toko',
+                                          : 'Jasa edit: tarif ditambahkan saat toko mengonfirmasi',
                                       style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                                     ),
                                   ),
@@ -1220,14 +1214,14 @@ class _ActionArea extends StatelessWidget {
     required this.rupiah,
   });
 
-  Widget _cancelButton({String label = 'Batalkan Pesanan'}) {
+  Widget _cancelButton() {
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Center(
         child: TextButton(
           onPressed: cancelling ? null : onCancel,
           child: Text(
-            cancelling ? 'Membatalkan...' : label,
+            cancelling ? 'Membatalkan...' : 'Batalkan Pesanan',
             style: const TextStyle(color: Color(0xFFE0453A), fontWeight: FontWeight.w700),
           ),
         ),
@@ -1276,41 +1270,13 @@ class _ActionArea extends StatelessWidget {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _awaitingPriceBanner(
           order.awaitingMerchantConfirmation
-              ? order.hasEditService
-                  ? 'Toko sedang memeriksa berat cetak desainmu dan menentukan harga jasa edit. Setelah harganya diisi toko, kamu bisa membayar dari sini.'
-                  : 'Toko sedang memeriksa berat cetak desainmu. Harga final dikonfirmasi toko, lalu kamu bisa membayar dari sini.'
+              ? 'Toko sedang memeriksa berat cetak desainmu. Harga final dikonfirmasi toko, lalu kamu bisa membayar dari sini.'
               : 'Menunggu konfirmasi harga dari penjual. Halaman ini akan otomatis diperbarui.',
         ),
         _cancelButton(),
       ]);
     }
     return _buildPricedArea(context);
-  }
-
-  /// The store priced the jasa edit the customer asked for: agree and pay, or decline and cancel.
-  Widget _editPriceNotice() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.purple.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.purple.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.design_services_outlined, size: 20, color: AppColors.purple),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Toko menetapkan harga jasa edit ${rupiah(order.editServiceTotal)}, sudah termasuk di total di bawah. '
-              'Setuju? Lanjutkan ke pembayaran. Tidak setuju? Batalkan pesanan.',
-              style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textPrimary, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _awaitingPriceBanner(String message) {
@@ -1345,14 +1311,9 @@ class _ActionArea extends StatelessWidget {
       final ppn = order.ppn;
       final appFee = order.appFeeDue;
       final hasBreakdown = subtotalAmount != null;
-      final approveEdit = order.awaitsEditPriceApproval;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (approveEdit) ...[
-            _editPriceNotice(),
-            const SizedBox(height: 12),
-          ],
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1366,6 +1327,7 @@ class _ActionArea extends StatelessWidget {
                   _priceRow('Harga Barang', rupiah(ppn.subtotal)),
                   if (order.editServiceTotal > 0) _priceRow('• termasuk Jasa Edit', rupiah(order.editServiceTotal)),
                   if (discountAmount > 0) _priceRow(order.tierDiscountLabel, '-${rupiah(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
+                  if (order.discountIsPartial) const MembershipDiscountNote(),
                   if (order.serviceChargeAmount > 0) _priceRow(order.serviceChargeLabel, rupiah(order.serviceChargeAmount)),
                   if (appFee > 0) _priceRow('Biaya Jasa Aplikasi', rupiah(appFee)),
                   if (order.packingName != null)
@@ -1393,11 +1355,11 @@ class _ActionArea extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           GradientButton(
-            label: approveEdit ? 'Setuju & Lanjut Bayar' : 'Lengkapi Pesanan',
+            label: 'Lengkapi Pesanan',
             icon: Icons.arrow_forward_rounded,
             onPressed: onCheckout,
           ),
-          _cancelButton(label: approveEdit ? 'Tidak Setuju, Batalkan Pesanan' : 'Batalkan Pesanan'),
+          _cancelButton(),
         ],
       );
     }

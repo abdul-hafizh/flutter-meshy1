@@ -13,6 +13,8 @@ import '../services/auth_service.dart' show ApiException;
 import '../theme/app_theme.dart';
 import '../widgets/category_tile.dart';
 import '../services/edit_service_rules_service.dart';
+import '../services/tax_config.dart';
+import '../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
 import '../widgets/edit_service_option.dart';
 import '../widgets/no_edit_disclaimer.dart';
 import '../widgets/gradient_button.dart';
@@ -57,7 +59,7 @@ class CreateScreenState extends State<CreateScreen> {
   /// Set after a Generate tap with no colour type, so the section turns red.
   bool _showColorError = false;
 
-  /// "Gunakan jasa edit" (on by default; the customer may untick it): the store prices the edit after checkout,
+  /// "Gunakan jasa edit" (on by default; the customer may untick it): the admin's price is added to the order,
   /// and the order can only be paid once it has.
   bool _editService = true;
 
@@ -617,8 +619,10 @@ class CreateScreenState extends State<CreateScreen> {
             onChanged: (v) => setState(() => _editService = v),
             required: _editRequired,
             showError: _showEditError,
-            description: 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Harga jasa edit ditentukan toko setelah '
-                'checkout — pesanan baru bisa dibayar setelah toko mengisi harganya.',
+            description: _editRules.promptFee > 0
+                ? 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Tarif jasa edit '
+                    '${rupiahLabel(TaxConfig.withPpn(_editRules.promptFee))} ditambahkan ke harga pesanan.'
+                : 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Tarif jasa edit ditambahkan ke harga pesanan.',
           ),
           if (!_editService) const NoEditDisclaimer(),
                 ],

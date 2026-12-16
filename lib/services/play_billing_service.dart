@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_android/in_app_purchase_android.dart';
 
+import '../models/token_package.dart';
 import '../providers/auth_controller.dart';
 import 'ai_credit_service.dart';
 import 'auth_service.dart' show ApiException;
@@ -44,13 +45,10 @@ class PlayBillingService {
   PlayBillingService._();
   static final PlayBillingService instance = PlayBillingService._();
 
-  /// Must match the product ids in Play Console → One-time products.
-  /// [customAmountProductId] is sold with multi-quantity enabled: the buyer
-  /// picks how many in Google Play's purchase sheet (the app can't preset it)
-  /// and the backend credits 5 tokens × the quantity Google reports (Play's
-  /// minimum price rules out a 1-token product).
-  static const String customAmountProductId = 'token_5';
-  static const Set<String> productIds = {customAmountProductId, 'token_30', 'token_50'};
+  /// Must match the product ids in Play Console → One-time products
+  /// (token_50 … token_1000, see [TokenPackage.all]). A package that isn't
+  /// active there yet can't be bought; it works as soon as it is.
+  static final Set<String> productIds = {for (final p in TokenPackage.all) p.playProductId};
 
   static bool get isSupported => !kIsWeb && Platform.isAndroid;
 
@@ -79,21 +77,16 @@ class PlayBillingService {
     }
   }
 
-  /// The token packages as Google Play lists them (with the Play price),
-  /// smallest first. Empty when Play is unavailable on this device.
-  Future<List<ProductDetails>> loadProducts() async {
-    if (!isSupported || !await _iap.isAvailable()) return const [];
+  /// The packages Google Play has on sale (with the Play price), by product
+  /// id. Empty when Play is unavailable on this device.
+  Future<Map<String, ProductDetails>> loadProducts() async {
+    if (!isSupported || !await _iap.isAvailable()) return const {};
     final response = await _iap.queryProductDetails(productIds);
     if (response.notFoundIDs.isNotEmpty) {
       debugPrint('Play Billing: products not found ${response.notFoundIDs}');
     }
-    // Fixed packages smallest first, the free-amount product last.
-    // Smallest package first (token_5, then token_30, token_50).
-    final products = [...response.productDetails]..sort((a, b) => quantityOf(a.id).compareTo(quantityOf(b.id)));
-    return products;
+    return {for (final p in response.productDetails) p.id: p};
   }
-
-  static int quantityOf(String productId) => int.tryParse(productId.replaceFirst('token_', '')) ?? 0;
 
   /// Opens Google Play's purchase sheet. The outcome arrives on [events].
   Future<void> buy(ProductDetails product) async {

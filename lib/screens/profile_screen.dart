@@ -243,7 +243,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Membership & Diskon',
+                  'Jenis Membership & Diskon',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white),
                 ),
                 const SizedBox(height: 16),
@@ -253,7 +253,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _LoyaltyStat(value: '${user?.discountPercent ?? 0}%', label: 'Diskon'),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
+                Text(
+                  'Diskon berlaku untuk produk 3D: via prompt dan siap print. Tidak termasuk jasa, produk jadi, dan token AI.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.9)),
+                ),
+                const SizedBox(height: 14),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
                   child: LinearProgressIndicator(
@@ -276,7 +282,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Text(
                     nextTierName != null
                         ? '${_rupiah(tierDetails?.remainingForNextTier ?? 0)} lagi menuju $nextTierName'
-                        : 'Kamu sudah di membership tertinggi 🎉',
+                        : 'Kamu sudah di jenis membership tertinggi 🎉',
                     style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.9)),
                   ),
                 ),
@@ -295,7 +301,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Semua Membership',
+                  'Semua Jenis Membership',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
                 ),
                 const SizedBox(height: 12),
@@ -328,7 +334,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 2),
                 const Text(
-                  'Akumulasi transaksi yang sudah dibayar — menentukan membership & diskon kamu.',
+                  'Akumulasi transaksi yang sudah dibayar — menentukan jenis membership & diskon kamu.',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
               ],
@@ -501,7 +507,7 @@ class _TierRow extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: tier.discountLabel == 'Standard' ? AppColors.textSecondary : AppColors.success,
+            color: tier.discountLabel == kNoDiscountLabel ? AppColors.textSecondary : AppColors.success,
           ),
         ),
       ],

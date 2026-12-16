@@ -42,6 +42,9 @@ class _NearbyStoresSectionState extends State<NearbyStoresSection> {
   Future<void> _load(UserAddress address) async {
     final token = context.read<AuthController>().token;
     if (token == null) return;
+    // Another address picked meanwhile: this answer is for the old one.
+    final key = _loadedFor;
+    bool outdated() => !mounted || _loadedFor != key;
     setState(() {
       _loading = true;
       _error = null;
@@ -54,17 +57,17 @@ class _NearbyStoresSectionState extends State<NearbyStoresSection> {
         cityId: address.cityId,
         nearbyOnly: true,
       );
-      if (!mounted || _loadedFor == null) return;
+      if (outdated()) return;
       setState(() {
         _stores = result.stores;
         _radiusKm = result.radiusKm;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!outdated()) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Gagal memuat toko terdekat.');
+      if (!outdated()) setState(() => _error = 'Gagal memuat toko terdekat.');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!outdated()) setState(() => _loading = false);
     }
   }
 

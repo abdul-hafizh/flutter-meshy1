@@ -32,7 +32,10 @@ class _BuyTokensScreenState extends State<BuyTokensScreen> with WidgetsBindingOb
   /// platforms keep the DOKU flow.
   final bool _usePlay = PlayBillingService.isSupported;
   bool _loadingProducts = false;
-  List<ProductDetails> _playProducts = const [];
+
+  /// Packages on sale in Google Play, by product id. The others are listed as
+  /// "Segera tersedia" until they are activated in Play Console.
+  Map<String, ProductDetails> _playProducts = const {};
   String? _selectedProductId;
   StreamSubscription<PlayBillingEvent>? _playEvents;
   Timer? _resumeCheck;
@@ -78,7 +81,7 @@ class _BuyTokensScreenState extends State<BuyTokensScreen> with WidgetsBindingOb
       if (!mounted) return;
       setState(() {
         _playProducts = products;
-        _selectedProductId = products.isNotEmpty ? products.first.id : null;
+        _selectedProductId = TokenPackage.all.map((p) => p.playProductId).where(products.containsKey).firstOrNull;
         if (products.isEmpty) {
           _error = 'Paket token belum tersedia. Pastikan aplikasi di-install dari Google Play.';
         }
@@ -117,7 +120,7 @@ class _BuyTokensScreenState extends State<BuyTokensScreen> with WidgetsBindingOb
   }
 
   Future<void> _buyWithPlay() async {
-    final product = _playProducts.where((p) => p.id == _selectedProductId).firstOrNull;
+    final product = _playProducts[_selectedProductId];
     if (product == null) return;
     setState(() {
       _submitting = true;
@@ -252,16 +255,14 @@ class _BuyTokensScreenState extends State<BuyTokensScreen> with WidgetsBindingOb
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
               )
             else if (_usePlay)
-              for (final product in _playProducts) ...[
+              for (final pkg in TokenPackage.all) ...[
                 _PackageCard(
-                  // token_5 is the smallest package; Google Play lets the buyer
-                  // raise its quantity (multiples of 5) on the purchase sheet.
-                  title: '${PlayBillingService.quantityOf(product.id)} Token',
-                  priceLabel: product.id == PlayBillingService.customAmountProductId
-                      ? '${product.price} · bisa beli kelipatan 5 di layar Google Play'
-                      : product.price,
-                  selected: product.id == _selectedProductId,
-                  onTap: () => setState(() => _selectedProductId = product.id),
+                  title: '${pkg.quantity} Token',
+                  priceLabel: _playProducts[pkg.playProductId]?.price ?? 'Segera tersedia',
+                  selected: pkg.playProductId == _selectedProductId,
+                  onTap: _playProducts.containsKey(pkg.playProductId)
+                      ? () => setState(() => _selectedProductId = pkg.playProductId)
+                      : null,
                 ),
                 const SizedBox(height: 12),
               ]
@@ -331,7 +332,9 @@ class _PackageCard extends StatelessWidget {
   /// Already formatted — Google Play's localized price, or our Rupiah price.
   final String priceLabel;
   final bool selected;
-  final VoidCallback onTap;
+
+  /// Null = not on sale yet (greyed out).
+  final VoidCallback? onTap;
 
   const _PackageCard({
     required this.title,
@@ -342,6 +345,7 @@ class _PackageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onTap != null;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -378,18 +382,28 @@ class _PackageCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: enabled ? AppColors.textPrimary : AppColors.textFaint,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       priceLabel,
-                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: enabled ? AppColors.textSecondary : AppColors.textFaint,
+                      ),
                     ),
                   ],
                 ),
               ),
               Icon(
-                selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                !enabled
+                    ? Icons.schedule_rounded
+                    : (selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded),
                 color: selected ? AppColors.purple : AppColors.textFaint,
               ),
             ],

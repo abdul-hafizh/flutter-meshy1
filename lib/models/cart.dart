@@ -51,8 +51,10 @@ class CartDesign {
   final int? materialId;
   final String? materialName;
 
-  /// "Gunakan jasa edit" was ticked: the store prices it after checkout.
+  /// "Gunakan jasa edit" was ticked, and the admin's price for it (before
+  /// PPN, once per line); 0 = not known yet, added when the store confirms.
   final bool editServiceRequested;
+  final int editServiceFee;
 
   const CartDesign({
     required this.aiModelId,
@@ -63,6 +65,7 @@ class CartDesign {
     this.materialId,
     this.materialName,
     this.editServiceRequested = false,
+    this.editServiceFee = 0,
   });
 
   factory CartDesign.fromJson(Map<String, dynamic> json) {
@@ -76,6 +79,7 @@ class CartDesign {
       materialId: material == null ? null : _asInt(material['Id']),
       materialName: material?['Name']?.toString(),
       editServiceRequested: json['EditServiceRequested'] == true,
+      editServiceFee: _asInt(json['EditServiceFee']),
     );
   }
 }
@@ -145,8 +149,8 @@ class CartLine {
   bool get isQuote => quote != null;
   bool get available => issue == null && (product != null || design != null || quote != null);
 
-  /// A penawaran's jasa edit is added once, on top of unit price × quantity.
-  int get lineTotal => unitPrice * quantity + (quote?.editServiceFee ?? 0);
+  /// Jasa edit is added once, on top of unit price × quantity.
+  int get lineTotal => unitPrice * quantity + (quote?.editServiceFee ?? design?.editServiceFee ?? 0);
 
   String get displayName => quote?.name ?? design?.name ?? product?.displayName ?? 'Item tidak tersedia';
 

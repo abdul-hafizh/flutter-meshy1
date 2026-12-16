@@ -21,6 +21,7 @@ import '../../services/tax_config.dart';
 import '../../providers/active_address_controller.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/store_status.dart';
+import '../../widgets/membership_discount_note.dart';
 import '../../widgets/store_presence.dart';
 import '../../widgets/checkout/shipping_widgets.dart';
 import '../../widgets/gradient_button.dart';
@@ -92,8 +93,6 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
   // print weight (= the price) — it's paid later from "Pesanan".
   bool _awaitsStore(CartCheckoutGroup g) => g.items.any((i) => i.isDesign);
   bool get _anyAwaiting => _groups.any(_awaitsStore);
-  // Jasa edit asked for on a design: the store prices it during that confirmation.
-  bool get _anyEditService => _groups.any((g) => g.items.any((i) => i.design?.editServiceRequested == true));
   // Biaya jasa aplikasi — once for this payment; an order awaiting its store
   // pays its own when it's paid later.
   int get _appFee => _groups.any((g) => !_awaitsStore(g)) ? TaxConfig.appFee : 0;
@@ -290,11 +289,8 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
       // The bought lines are gone from the cart now.
       unawaited(context.read<CartController>().refresh(token));
 
-      final awaitingText = _anyEditService
-          ? 'Pesanan desain AI dikirim ke toko. Toko akan memeriksa berat cetak dan menentukan harga jasa edit — '
-              'setelah itu kamu bisa membayarnya dari menu Pesanan.'
-          : 'Pesanan desain AI dikirim ke toko. Toko akan memeriksa berat cetak dan mengonfirmasi harganya — '
-              'setelah itu kamu bisa membayarnya dari menu Pesanan.';
+      const awaitingText = 'Pesanan desain AI dikirim ke toko. Toko akan memeriksa berat cetak dan mengonfirmasi harganya — '
+          'setelah itu kamu bisa membayarnya dari menu Pesanan.';
       if (!result.hasPayment) {
         await _info(
           result.awaitingConfirmation > 0 && result.paymentError == null ? 'Menunggu konfirmasi toko' : 'Pesanan sudah dibuat',
@@ -374,7 +370,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                         CheckoutAddressSection(address: _address, onChange: _pickAddress),
                         const SizedBox(height: 18),
                       ],
-                      if (_anyAwaiting && !_anyEditService) ...[
+                      if (_anyAwaiting) ...[
                         const CheckoutInfoNote(
                           text: 'Desain AI: berat di aplikasi masih perkiraan. Toko akan memeriksa berat cetak dan '
                               'mengonfirmasi harganya dulu — kamu membayarnya dari menu Pesanan setelah dikonfirmasi.',
@@ -715,8 +711,10 @@ class _StoreCheckoutCard extends StatelessWidget {
           ),
           const Divider(height: 22, color: AppColors.border),
           _priceRow('Harga barang', rupiahLabel(ppn.subtotal)),
-          if (group.discountAmount > 0)
+          if (group.discountAmount > 0) ...[
             _priceRow('Diskon membership', '-${rupiahLabel(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
+            const MembershipDiscountNote(),
+          ],
           // Service charge (to Petope), its PPN included — already in totalAmount.
           if (group.serviceChargeAmount > 0)
             _priceRow(serviceChargeLabelFor(group.serviceChargePercent), rupiahLabel(group.serviceChargeAmount)),

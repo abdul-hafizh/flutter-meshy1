@@ -124,7 +124,7 @@ class LoyaltyTier {
       key: key,
       name: label.isNotEmpty ? label : style.name,
       range: range,
-      discountLabel: discountPercent > 0 ? '-$pct%' : 'Standard',
+      discountLabel: discountPercent > 0 ? '-$pct%' : kNoDiscountLabel,
       icon: style.icon,
       color: style.color,
     );
@@ -144,12 +144,15 @@ String shortRupiah(num v) {
   return 'Rp ${v.round()}';
 }
 
+/// Shown instead of "-x%" for a membership without a discount (Bronze).
+const String kNoDiscountLabel = 'Diskon Member';
+
 const List<LoyaltyTier> kLoyaltyTiers = [
   LoyaltyTier(
     key: 'BRONZE',
     name: 'Bronze',
     range: 'Rp 0 – < Rp 500rb',
-    discountLabel: 'Standard',
+    discountLabel: kNoDiscountLabel,
     icon: Icons.military_tech_rounded,
     color: Color(0xFFC77B4A),
   ),

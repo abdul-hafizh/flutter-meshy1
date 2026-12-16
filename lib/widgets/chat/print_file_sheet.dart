@@ -392,8 +392,10 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
               description: _editRules.printFileFee > 0 && _autoPriced
                   ? 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit ${rupiahLabel(TaxConfig.withPpn(_editRules.printFileFee))} '
                       'ditambahkan ke harga — kamu bisa langsung checkout dari chat setelah harganya dihitung.'
-                  : 'Toko akan mengedit file sesuai catatanmu dan menentukan harga jasa editnya saat membuat pesanan. '
-                      'Kamu melihat total harganya di menu Pesanan — setuju lalu bayar, atau batalkan bila tidak setuju.',
+                  : _editRules.printFileFee > 0
+                      ? 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit '
+                          '${rupiahLabel(TaxConfig.withPpn(_editRules.printFileFee))} ditambahkan ke penawaran harga dari toko.'
+                      : 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit ditambahkan ke harga pesanan.',
             ),
             if (!_editService) const NoEditDisclaimer(),
             if (_error != null) ...[
@@ -507,7 +509,7 @@ class _PrintFileCard extends StatelessWidget {
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
                     child: Text(
-                      '✏️ Minta jasa edit',
+                      '✏️ Memakai jasa edit',
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.orange),
                     ),
                   ),

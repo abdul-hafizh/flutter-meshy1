@@ -7,3 +7,7 @@ import '../services/play_billing_service.dart';
 /// (PlayBillingService), the web keeps Midtrans. iOS stays hidden until
 /// Apple In-App Purchase is wired up (Apple forbids third-party payment too).
 bool get kTokenPurchaseEnabled => kIsWeb || PlayBillingService.isSupported;
+
+/// "Aplikasi masih dalam tahap beta" note on the Home page. Set to false once
+/// VA, QRIS and DOKU payout are fully live.
+const bool kShowBetaNotice = true;

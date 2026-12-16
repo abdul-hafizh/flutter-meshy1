@@ -22,6 +22,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/store_status.dart';
 import '../../widgets/checkout/shipping_widgets.dart';
 import '../../widgets/gradient_button.dart';
+import '../../widgets/membership_discount_note.dart';
 import '../addresses/address_list_screen.dart';
 import 'order_payment_webview_screen.dart';
 
@@ -525,6 +526,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             if (hasBreakdown) ...[
                               _priceRow('Harga Barang', _rupiah(ppn.subtotal)),
                               if (discountAmount > 0) _priceRow(order.tierDiscountLabel, '-${_rupiah(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
+                              if (order.discountIsPartial) const MembershipDiscountNote(),
                               if (order.serviceChargeAmount > 0) _priceRow(order.serviceChargeLabel, _rupiah(order.serviceChargeAmount)),
                             ] else
                               _priceRow('Harga Barang', _rupiah(itemAmount)),

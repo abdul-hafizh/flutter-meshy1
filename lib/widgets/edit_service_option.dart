@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// "Gunakan jasa edit" — the store edits the 3D model and prices that work;
-/// the order is paid once the customer agrees to that price. Optional, unless
+/// "Gunakan jasa edit" — the store edits the 3D model at the admin's fixed
+/// price (Aturan Jasa Edit). Optional, unless
 /// the admin's Aturan Jasa Edit requires it for this kategori and colour type
 /// ([required]). Used on the prompt screen and when sending a ready-to-print file.
 class EditServiceOption extends StatelessWidget {
