@@ -57,6 +57,9 @@ class Product {
 
   /// Every photo in order (the first = [thumbnailPath]); older products have just the thumbnail.
   final List<String> images;
+
+  /// The product's optional video (10–20 seconds), for the whole product — not per variant.
+  final String? videoPath;
   final int stock;
   final String? categoryName;
   final String? sellerId;
@@ -89,6 +92,7 @@ class Product {
     required this.price,
     this.thumbnailPath,
     this.images = const [],
+    this.videoPath,
     this.stock = 0,
     this.categoryName,
     this.sellerId,
@@ -117,6 +121,7 @@ class Product {
       images: json['Images'] is List
           ? (json['Images'] as List).map((e) => e?.toString() ?? '').where((e) => e.isNotEmpty).toList()
           : [if ((json['ThumbnailPath']?.toString() ?? '').isNotEmpty) json['ThumbnailPath'].toString()],
+      videoPath: (json['VideoPath']?.toString().isNotEmpty ?? false) ? json['VideoPath'].toString() : null,
       stock: json['Stock'] is int ? json['Stock'] as int : int.tryParse('${json['Stock']}') ?? 0,
       categoryName: category is Map<String, dynamic> ? category['Name']?.toString() : null,
       sellerId: seller is Map<String, dynamic> ? seller['Id']?.toString() : json['SellerId']?.toString(),

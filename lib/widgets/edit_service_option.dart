@@ -55,7 +55,7 @@ class EditServiceOption extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        required ? 'Gunakan jasa edit (wajib)' : 'Gunakan jasa edit (opsional)',
+                        required ? 'Gunakan jasa edit (wajib)' : 'Gunakan jasa edit',
                         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                       ),
                       const SizedBox(height: 3),

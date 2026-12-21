@@ -11,12 +11,14 @@ import '../services/api_config.dart';
 import '../services/cart_service.dart';
 import '../services/location_gate.dart';
 import '../services/product_service.dart';
+import '../services/product_share_service.dart';
 import '../services/chat_service.dart';
 import '../services/tax_config.dart';
 import '../theme/app_theme.dart';
 import '../widgets/buy_action_bar.dart';
 import '../widgets/cart_icon_button.dart';
 import '../widgets/checkout/shipping_widgets.dart' show rupiahLabel;
+import '../widgets/product_video.dart';
 import '../widgets/store_status.dart';
 import '../widgets/store_presence.dart';
 import 'chat/chat_screen.dart';
@@ -40,6 +42,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   bool _buying = false;
   bool _addingToCart = false;
   bool _openingChat = false;
+  bool _sharing = false;
+
+  /// The photo in view in the gallery — the one that gets shared (null = the main one).
+  String? _photoInView;
 
   /// The product as loaded here (lists don't carry its variants).
   late Product _product = widget.product;
@@ -99,6 +105,29 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       SnackBar(content: Text(_loadingDetail ? 'Memuat varian produk, tunggu sebentar...' : 'Pilih varian produk terlebih dahulu.')),
     );
     return true;
+  }
+
+  /// [button]: the share button's own context, for its place on screen.
+  Future<void> _share(BuildContext button) async {
+    final box = button.findRenderObject() as RenderBox?;
+    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    final photos = _product.images;
+    final photo = photos.contains(_photoInView) ? _photoInView : (photos.isNotEmpty ? photos.first : _product.thumbnailPath);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _sharing = true);
+    try {
+      final complete = await ProductShareService.share(
+        _product,
+        variant: _variant,
+        photoPath: photo?.isNotEmpty == true ? photo : null,
+        origin: origin,
+      );
+      if (!complete) messenger.showSnackBar(const SnackBar(content: Text('Foto produk gagal dimuat, jadi hanya teksnya yang dibagikan.')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Gagal membagikan produk. Coba lagi.')));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
 
   Future<void> _chatWithSeller() async {
@@ -216,8 +245,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Detail Produk'),
-        actions: const [
-          Padding(
+        actions: [
+          Builder(
+            builder: (button) => IconButton(
+              tooltip: 'Bagikan',
+              onPressed: _sharing ? null : () => _share(button),
+              icon: _sharing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.share_rounded),
+            ),
+          ),
+          const Padding(
             padding: EdgeInsets.only(right: 12, left: 4),
             child: Center(child: CartIconButton()),
           ),
@@ -232,8 +270,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               paths: product.images.isNotEmpty
                   ? product.images
                   : [if (product.thumbnailPath != null && product.thumbnailPath!.isNotEmpty) product.thumbnailPath!],
+              video: product.videoPath,
               // A variant's own photo comes to the front when it's picked.
               focus: _variant?.imagePath,
+              onPhotoShown: (path) => _photoInView = path,
             ),
             const SizedBox(height: 18),
             Text(
@@ -365,13 +405,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 }
 
 /// Square photo carousel: swipe between photos, dots + "2/5", tap to view full screen.
+/// The product's video, if any, comes right after the main photo.
 class _ProductGallery extends StatefulWidget {
   final List<String> paths;
+  final String? video;
 
   /// Photo to bring to the front (the picked variant's), if it's one of [paths].
   final String? focus;
 
-  const _ProductGallery({required this.paths, this.focus});
+  /// The photo swiped to (not called for the video).
+  final ValueChanged<String>? onPhotoShown;
+
+  const _ProductGallery({required this.paths, this.video, this.focus, this.onPhotoShown});
 
   @override
   State<_ProductGallery> createState() => _ProductGalleryState();
@@ -381,10 +426,28 @@ class _ProductGalleryState extends State<_ProductGallery> {
   final PageController _controller = PageController();
   int _index = 0;
 
+  /// The pages in order: photo paths, and null for the video.
+  List<String?> get _pages => [
+        ...widget.paths.take(1),
+        if (widget.video != null) null,
+        ...widget.paths.skip(1),
+      ];
+
+  Widget _photo(String path) => Image.network(
+        ApiConfig.assetUrl(path),
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, _, _) => const _DetailThumbFallback(),
+      );
+
+  /// Stands in for the video until it plays.
+  Widget get _poster => widget.paths.isEmpty ? const _DetailThumbFallback() : _photo(widget.paths.first);
+
   @override
   void didUpdateWidget(covariant _ProductGallery old) {
     super.didUpdateWidget(old);
-    final i = widget.focus == null ? -1 : widget.paths.indexOf(widget.focus!);
+    final i = widget.focus == null ? -1 : _pages.indexOf(widget.focus);
     if (widget.focus != old.focus && i >= 0 && _controller.hasClients) {
       _controller.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
@@ -407,8 +470,8 @@ class _ProductGalleryState extends State<_ProductGallery> {
 
   @override
   Widget build(BuildContext context) {
-    final paths = widget.paths;
-    if (paths.isEmpty) {
+    final pages = _pages;
+    if (pages.isEmpty) {
       return AspectRatio(
         aspectRatio: 1,
         child: ClipRRect(borderRadius: BorderRadius.circular(22), child: const _DetailThumbFallback()),
@@ -424,28 +487,32 @@ class _ProductGalleryState extends State<_ProductGallery> {
               children: [
                 PageView.builder(
                   controller: _controller,
-                  itemCount: paths.length,
-                  onPageChanged: (i) => setState(() => _index = i),
-                  itemBuilder: (context, i) => GestureDetector(
-                    onTap: () => _openViewer(i),
-                    child: Image.network(
-                      ApiConfig.assetUrl(paths[i]),
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                      errorBuilder: (_, _, _) => const _DetailThumbFallback(),
-                    ),
-                  ),
+                  itemCount: pages.length,
+                  onPageChanged: (i) {
+                    setState(() => _index = i);
+                    final path = pages[i];
+                    if (path != null) widget.onPhotoShown?.call(path);
+                  },
+                  itemBuilder: (context, i) {
+                    final path = pages[i];
+                    if (path == null) return ProductVideo(key: ValueKey(widget.video), path: widget.video!, poster: _poster);
+                    return GestureDetector(
+                      onTap: () => _openViewer(widget.paths.indexOf(path)),
+                      child: _photo(path),
+                    );
+                  },
                 ),
-                if (paths.length > 1)
+                if (pages.length > 1)
                   Positioned(
                     right: 12,
-                    bottom: 12,
+                    // The video has its controls at the bottom.
+                    top: _index < pages.length && pages[_index] == null ? 12 : null,
+                    bottom: _index < pages.length && pages[_index] == null ? null : 12,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                       decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
                       child: Text(
-                        '${_index + 1}/${paths.length}',
+                        '${_index + 1}/${pages.length}',
                         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -454,13 +521,13 @@ class _ProductGalleryState extends State<_ProductGallery> {
             ),
           ),
         ),
-        if (paths.length > 1) ...[
+        if (pages.length > 1) ...[
           const SizedBox(height: 10),
           SizedBox(
             height: 54,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: paths.length,
+              itemCount: pages.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, i) => GestureDetector(
                 onTap: () => _controller.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
@@ -473,11 +540,7 @@ class _ProductGalleryState extends State<_ProductGallery> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      ApiConfig.assetUrl(paths[i]),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const _DetailThumbFallback(),
-                    ),
+                    child: pages[i] == null ? ProductVideoThumb(poster: _poster) : _photo(pages[i]!),
                   ),
                 ),
               ),

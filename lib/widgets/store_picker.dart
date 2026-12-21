@@ -7,9 +7,8 @@ import '../providers/auth_controller.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/merchant_service.dart';
 import '../theme/app_theme.dart';
+import 'store_filter.dart';
 import 'store_status.dart';
-
-enum _StoreSort { nearest, rating, sold }
 
 /// Full-screen store chooser (the prompt screen, and "Produk Siap Print" on
 /// the home screen) — city, distance, rating and total grams sold per store,
@@ -31,22 +30,22 @@ class StorePickerScreen extends StatefulWidget {
 }
 
 class _StorePickerScreenState extends State<StorePickerScreen> {
-  final TextEditingController _search = TextEditingController();
   List<NearbyMerchant> _stores = [];
   bool _loading = true;
   String? _error;
-  _StoreSort _sort = _StoreSort.nearest;
+  StoreFilter _filter = const StoreFilter();
+  int _visible = kStorePageSize;
+  final _scroll = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    _search.addListener(() => setState(() {}));
     _load();
   }
 
   @override
   void dispose() {
-    _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -74,25 +73,24 @@ class _StorePickerScreenState extends State<StorePickerScreen> {
     }
   }
 
-  List<NearbyMerchant> get _visible {
-    final q = _search.text.trim().toLowerCase();
-    final list = _stores
-        .where((s) => q.isEmpty || s.fullName.toLowerCase().contains(q) || s.locationLine.toLowerCase().contains(q))
-        .toList();
-    switch (_sort) {
-      case _StoreSort.rating:
-        list.sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
-      case _StoreSort.sold:
-        list.sort((a, b) => b.soldGrams.compareTo(a.soldGrams));
-      case _StoreSort.nearest:
-        list.sort((a, b) => (a.distanceKm ?? 999).compareTo(b.distanceKm ?? 999));
-    }
-    return list;
+  void _setFilter(StoreFilter filter) {
+    setState(() {
+      _filter = filter;
+      _visible = kStorePageSize;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
+
+  /// The spinner below the last store came into view: the next stores.
+  void _showMore() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _visible += kStorePageSize);
+      });
 
   @override
   Widget build(BuildContext context) {
-    final stores = _visible;
+    final matches = _filter.apply(_stores);
+    final stores = matches.take(_visible).toList();
+    final hasMore = stores.length < matches.length;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -107,55 +105,8 @@ class _StorePickerScreenState extends State<StorePickerScreen> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(widget.subtitle!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: TextField(
-              controller: _search,
-              decoration: InputDecoration(
-                hintText: 'Cari nama toko atau kota',
-                prefixIcon: const Icon(Icons.search_rounded),
-                filled: true,
-                fillColor: AppColors.surface,
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              children: [
-                for (final entry in const {
-                  _StoreSort.nearest: 'Terdekat',
-                  _StoreSort.rating: 'Rating Tertinggi',
-                  _StoreSort.sold: 'Terlaris',
-                }.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(entry.value),
-                      selected: _sort == entry.key,
-                      onSelected: (_) => setState(() => _sort = entry.key),
-                      selectedColor: AppColors.purple.withValues(alpha: 0.15),
-                      labelStyle: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: _sort == entry.key ? AppColors.purple : AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 4),
+          StoreFilterBar(stores: _stores, filter: _filter, onChanged: _setFilter, horizontalPadding: 20),
           const SizedBox(height: 6),
           Expanded(
             child: _loading
@@ -163,18 +114,32 @@ class _StorePickerScreenState extends State<StorePickerScreen> {
                 : _error != null
                     ? _Message(text: _error!, onRetry: _load)
                     : stores.isEmpty
-                        ? const _Message(text: 'Toko tidak ditemukan.')
+                        ? _filter.isNarrowing
+                            ? SingleChildScrollView(child: NoStoreMatch(onReset: () => _setFilter(const StoreFilter())))
+                            : const _Message(text: 'Belum ada toko.')
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.separated(
+                              controller: _scroll,
+                              // Even a short list can be pulled to refresh.
+                              physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                              itemCount: stores.length,
+                              itemCount: stores.length + (hasMore ? 1 : 0),
                               separatorBuilder: (_, _) => const SizedBox(height: 10),
-                              itemBuilder: (_, i) => StoreSummaryTile(
-                                store: stores[i],
-                                selected: stores[i].id == widget.selectedId,
-                                onTap: () => Navigator.of(context).pop(stores[i]),
-                              ),
+                              itemBuilder: (_, i) {
+                                if (i == stores.length) {
+                                  _showMore();
+                                  return const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 12),
+                                    child: Center(child: CircularProgressIndicator()),
+                                  );
+                                }
+                                return StoreSummaryTile(
+                                  store: stores[i],
+                                  selected: stores[i].id == widget.selectedId,
+                                  onTap: () => Navigator.of(context).pop(stores[i]),
+                                );
+                              },
                             ),
                           ),
           ),

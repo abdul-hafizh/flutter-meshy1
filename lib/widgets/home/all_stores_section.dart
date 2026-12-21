@@ -9,6 +9,7 @@ import '../../screens/store_screen.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/merchant_service.dart';
 import '../../theme/app_theme.dart';
+import '../store_filter.dart';
 import '../store_picker.dart';
 
 /// "Semua Toko" at the bottom of the home screen — every store, whatever its
@@ -23,8 +24,6 @@ class AllStoresSection extends StatefulWidget {
 }
 
 class AllStoresSectionState extends State<AllStoresSection> {
-  static const _pageSize = 10;
-
   String? _loadedFor;
 
   /// Latest request — an older one finishing late (address changed) is ignored.
@@ -32,7 +31,11 @@ class AllStoresSectionState extends State<AllStoresSection> {
   bool _loading = true;
   String? _error;
   List<NearbyMerchant> _stores = const [];
-  int _visible = _pageSize;
+  StoreFilter _filter = const StoreFilter();
+
+  /// [_stores] after [_filter].
+  List<NearbyMerchant> _matches = const [];
+  int _visible = kStorePageSize;
 
   @override
   void didChangeDependencies() {
@@ -41,7 +44,7 @@ class AllStoresSectionState extends State<AllStoresSection> {
     final key = address == null ? 'none' : '${address.id}:${address.latitude}:${address.longitude}';
     if (key == _loadedFor) return;
     _loadedFor = key;
-    _visible = _pageSize;
+    _visible = kStorePageSize;
     _load(address);
   }
 
@@ -50,9 +53,15 @@ class AllStoresSectionState extends State<AllStoresSection> {
 
   /// Called by the home screen when it is scrolled near the bottom.
   void showMore() {
-    if (_visible >= _stores.length) return;
-    setState(() => _visible += _pageSize);
+    if (_visible >= _matches.length) return;
+    setState(() => _visible += kStorePageSize);
   }
+
+  void _setFilter(StoreFilter filter) => setState(() {
+        _filter = filter;
+        _matches = filter.apply(_stores);
+        _visible = kStorePageSize;
+      });
 
   Future<void> _load(UserAddress? address) async {
     final token = context.read<AuthController>().token;
@@ -73,7 +82,10 @@ class AllStoresSectionState extends State<AllStoresSection> {
     }
     if (!mounted || request != _request) return;
     setState(() {
-      if (stores != null) _stores = stores;
+      if (stores != null) {
+        _stores = stores;
+        _matches = _filter.apply(stores);
+      }
       _error = error;
       _loading = false;
     });
@@ -90,24 +102,37 @@ class AllStoresSectionState extends State<AllStoresSection> {
               child: Text('Semua Toko', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
             ),
             if (_stores.isNotEmpty)
-              Text('${_stores.length} toko', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              Text('${_matches.length} toko', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           ],
         ),
         const SizedBox(height: 12),
         if (_stores.isNotEmpty) ...[
-          for (final store in _stores.take(_visible))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: StoreSummaryTile(
-                store: store,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoreScreen(store: store))),
-              ),
+          StoreFilterBar(stores: _stores, filter: _filter, onChanged: _setFilter),
+          const SizedBox(height: 12),
+          ConstrainedBox(
+            // Few matches: keeps the page tall enough that the filter doesn't
+            // jump away under the customer's finger.
+            constraints: BoxConstraints(minHeight: _filter.isNarrowing ? MediaQuery.sizeOf(context).height * 0.6 : 0),
+            child: Column(
+              children: [
+                if (_matches.isEmpty) NoStoreMatch(onReset: () => _setFilter(const StoreFilter())),
+                for (final store in _matches.take(_visible))
+                  Padding(
+                    key: ValueKey(store.id),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: StoreSummaryTile(
+                      store: store,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StoreScreen(store: store))),
+                    ),
+                  ),
+                if (_visible < _matches.length)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+              ],
             ),
-          if (_visible < _stores.length)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(child: CircularProgressIndicator()),
-            ),
+          ),
         ] else if (_loading)
           const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: CircularProgressIndicator()))
         else if (_error != null)

@@ -10,7 +10,6 @@ import '../../models/physical_order.dart';
 import '../../providers/auth_controller.dart';
 import '../../services/api_config.dart';
 import '../../services/auth_service.dart' show ApiException;
-import '../../services/invoice_service.dart';
 import '../../services/merchant_service.dart';
 import '../../services/order_return_service.dart';
 import '../../services/order_service.dart';
@@ -21,11 +20,13 @@ import '../../widgets/print_file_thumb.dart';
 import '../../widgets/store_presence.dart';
 import '../../widgets/chat/print_file_sheet.dart' show ReferenceImageStrip;
 import '../../widgets/gradient_button.dart';
+import '../../widgets/orders/order_actions.dart';
 import '../../widgets/orders/refund_chat_note.dart';
 import '../../widgets/membership_discount_note.dart';
 import '../../widgets/store_picker.dart' show StoreSummaryTile;
 import '../../widgets/store_status.dart';
 import 'checkout_screen.dart';
+import 'invoice_screen.dart';
 import 'order_return_screen.dart';
 
 /// Renders inline inside the "Pesanan Fisik" tab (not pushed as its own
@@ -35,7 +36,11 @@ class OrderDetailView extends StatefulWidget {
   final String orderId;
   final VoidCallback onBack;
 
-  const OrderDetailView({super.key, required this.orderId, required this.onBack});
+  /// The order as just loaded — the list behind it may be out of date
+  /// (rated, received, cancelled here).
+  final ValueChanged<PhysicalOrder>? onLoaded;
+
+  const OrderDetailView({super.key, required this.orderId, required this.onBack, this.onLoaded});
 
   @override
   State<OrderDetailView> createState() => _OrderDetailViewState();
@@ -49,7 +54,6 @@ class _OrderDetailViewState extends State<OrderDetailView> {
   int _selectedRating = 0;
   final _ratingCommentController = TextEditingController();
   bool _submittingRating = false;
-  bool _openingInvoice = false;
   bool _confirmingReceipt = false;
   bool _cancelling = false;
 
@@ -107,6 +111,7 @@ class _OrderDetailViewState extends State<OrderDetailView> {
       final order = await OrderService.getById(token: token, orderId: widget.orderId);
       if (!mounted) return;
       setState(() => _order = order);
+      widget.onLoaded?.call(order);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
@@ -156,9 +161,9 @@ class _OrderDetailViewState extends State<OrderDetailView> {
 
     setState(() => _confirmingReceipt = true);
     try {
-      final updated = await OrderService.confirmReceipt(token: token, orderId: order.id);
-      if (!mounted) return;
-      setState(() => _order = updated);
+      await OrderService.confirmReceipt(token: token, orderId: order.id);
+      // Reloaded: only the detail says what's allowed next (rating, return).
+      if (mounted) await _load();
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -249,24 +254,6 @@ class _OrderDetailViewState extends State<OrderDetailView> {
       builder: (_) => _ShipBackSheet(token: token, returnId: r.id),
     );
     if (saved == true && mounted) await _load();
-  }
-
-  Future<void> _openInvoice() async {
-    final token = _token;
-    final order = _order;
-    if (token == null || order == null) return;
-    setState(() => _openingInvoice = true);
-    try {
-      await InvoiceService.open(token: token, orderId: order.id);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal membuka invoice. Coba lagi.')));
-    } finally {
-      if (mounted) setState(() => _openingInvoice = false);
-    }
   }
 
   String _rupiah(int v) {
@@ -392,6 +379,10 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                               const SizedBox(height: 14),
                               _MerchantSummaryCard(merchant: order.merchant!),
                             ],
+                            if (OrderActions.hasAny(order, inDetail: true)) ...[
+                              const SizedBox(height: 10),
+                              OrderActions(order: order, inDetail: true),
+                            ],
                             if (!order.isCompleted && !order.isCancelled && order.merchant?.operatingStatus?.isClosed == true) ...[
                               const SizedBox(height: 12),
                               ClosedStoreNotice(status: order.merchant!.operatingStatus),
@@ -399,11 +390,11 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                             if (order.isPaid) ...[
                               const SizedBox(height: 14),
                               OutlinedButton.icon(
-                                onPressed: _openingInvoice ? null : _openInvoice,
-                                icon: _openingInvoice
-                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                                    : const Icon(Icons.receipt_long_rounded, size: 18),
-                                label: Text(_openingInvoice ? 'Membuka...' : 'Unduh Invoice'),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute(builder: (_) => InvoiceScreen(orderId: order.id)),
+                                ),
+                                icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                                label: const Text('Lihat Invoice'),
                               ),
                             ],
                             const SizedBox(height: 18),
@@ -998,19 +989,28 @@ class _MerchantCard extends StatelessWidget {
 /// live tracking history from Biteship (only populated once payment is
 /// confirmed — see PaymentController.applyPaymentStatusTransition on the
 /// backend, which is what actually books the shipment).
-class _ShipmentCard extends StatefulWidget {
+class ShipmentCard extends StatefulWidget {
   final ShipmentInfo? shipment;
 
-  const _ShipmentCard({required this.shipment});
+  /// Loads the tracking right away (the list's "Lacak" button).
+  final bool autoTrack;
+
+  const ShipmentCard({super.key, required this.shipment, this.autoTrack = false});
 
   @override
-  State<_ShipmentCard> createState() => _ShipmentCardState();
+  State<ShipmentCard> createState() => _ShipmentCardState();
 }
 
-class _ShipmentCardState extends State<_ShipmentCard> {
+class _ShipmentCardState extends State<ShipmentCard> {
   bool _loading = false;
   String? _error;
   ShipmentTrackingResult? _result;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoTrack && (widget.shipment?.trackingNumber ?? '').isNotEmpty) _track();
+  }
 
   Future<void> _track() async {
     final shipment = widget.shipment;
@@ -1115,6 +1115,10 @@ class _ShipmentCardState extends State<_ShipmentCard> {
                 const SizedBox(height: 8),
                 Text(_error!, style: const TextStyle(fontSize: 12, color: Color(0xFFE0453A))),
               ],
+              if (_result != null && _result!.history.isEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Belum ada riwayat perjalanan dari kurir.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              ],
               if (_result != null && _result!.history.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 const Divider(height: 1, color: AppColors.border),
@@ -1177,7 +1181,11 @@ class _ShipmentCardState extends State<_ShipmentCard> {
                     ),
                   ),
               ],
-            ],
+            ] else if (widget.autoTrack)
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Text('Nomor resi belum tersedia.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              ),
           ],
         ],
       ),
@@ -1369,7 +1377,7 @@ class _ActionArea extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _ShipmentCard(shipment: shipment),
+        ShipmentCard(shipment: shipment),
         // Service charge paid to Petope (PPN included) — also on the invoice.
         if (order.serviceChargeAmount > 0) ...[
           const SizedBox(height: 10),

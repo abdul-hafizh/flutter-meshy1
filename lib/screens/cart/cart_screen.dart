@@ -19,7 +19,10 @@ import 'cart_checkout_screen.dart';
 /// grouped per store. The customer ticks what to buy now — items of several
 /// stores can be checked out together (CartCheckoutScreen).
 class CartScreen extends StatefulWidget {
-  const CartScreen({super.key});
+  /// Cart lines to start with ticked ("Beli Lagi"); null ticks everything buyable.
+  final Set<String>? selectOnly;
+
+  const CartScreen({super.key, this.selectOnly});
 
   @override
   State<CartScreen> createState() => _CartScreenState();
@@ -64,7 +67,7 @@ class _CartScreenState extends State<CartScreen> {
         if (!_initialized) {
           _selected
             ..clear()
-            ..addAll(ids);
+            ..addAll(widget.selectOnly == null ? ids : ids.intersection(widget.selectOnly!));
           _initialized = true;
         } else {
           _selected.removeWhere((id) => !ids.contains(id));

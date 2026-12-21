@@ -4,8 +4,8 @@ import 'package:provider/provider.dart';
 import '../providers/auth_controller.dart';
 import '../services/ai_credit_service.dart';
 import '../services/auth_service.dart' show ApiException;
-import '../services/invoice_service.dart';
 import '../theme/app_theme.dart';
+import 'orders/invoice_screen.dart';
 
 /// The user's token ledger: every purchase (+) and every generation that
 /// spent tokens (-), newest first, with the balance after each entry.
@@ -27,7 +27,6 @@ class _TokenHistoryScreenState extends State<TokenHistoryScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
-  String? _openingInvoiceFor;
 
   @override
   void initState() {
@@ -80,24 +79,6 @@ class _TokenHistoryScreenState extends State<TokenHistoryScreen> {
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);
-    }
-  }
-
-  Future<void> _openInvoice(TokenTransaction entry) async {
-    final token = context.read<AuthController>().token;
-    final orderId = entry.orderId;
-    if (token == null || orderId == null) return;
-    setState(() => _openingInvoiceFor = entry.id);
-    try {
-      await InvoiceService.open(token: token, orderId: orderId);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal membuka invoice. Coba lagi.')));
-    } finally {
-      if (mounted) setState(() => _openingInvoiceFor = null);
     }
   }
 
@@ -274,10 +255,10 @@ class _TokenHistoryScreenState extends State<TokenHistoryScreen> {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
-                onPressed: _openingInvoiceFor == e.id ? null : () => _openInvoice(e),
-                icon: _openingInvoiceFor == e.id
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.receipt_long_rounded, size: 18),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => InvoiceScreen(orderId: e.orderId!)),
+                ),
+                icon: const Icon(Icons.receipt_long_rounded, size: 18),
                 label: const Text('Invoice'),
               ),
             ),

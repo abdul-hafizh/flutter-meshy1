@@ -11,6 +11,7 @@ import '../services/api_config.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/order_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/orders/order_actions.dart';
 import '../widgets/print_file_thumb.dart';
 import 'job_detail_screen.dart';
 import 'orders/order_detail_screen.dart';
@@ -162,17 +163,55 @@ class OrdersScreenState extends State<OrdersScreen> {
         _ordersPage = 1;
         _ordersHasMore = page.hasMore;
       });
-      try {
-        final counts = await OrderService.counts(token: token);
-        if (mounted) setState(() => _serverCounts = counts);
-      } catch (_) {
-        // Badges fall back to whatever counts were last loaded (or none).
-      }
+      await _loadCounts();
     } catch (_) {
       // Best-effort — keep whatever list was already showing.
     } finally {
       if (mounted) setState(() => _ordersLoading = false);
       _ordersLoadedOnce = true;
+    }
+  }
+
+  /// An order was reloaded (its page, or after rating it): updates its row, or
+  /// the whole list when it no longer belongs under the open tab.
+  void _orderChanged(PhysicalOrder order) {
+    final i = _physicalOrders.indexWhere((o) => o.id == order.id);
+    if (i < 0) return;
+    final old = _physicalOrders[i];
+    if (old.tab == order.tab && old.rating == order.rating && old.primaryShipment?.status == order.primaryShipment?.status) return;
+    final belongs = switch (_physicalFilter) {
+      null => true,
+      OrderTab.completed => order.isCompleted,
+      OrderTab.returns => order.isInReturn || order.returnInfo != null,
+      final tab => order.tab == tab,
+    };
+    if (!belongs) {
+      _loadOrders();
+      return;
+    }
+    setState(() => _physicalOrders = [..._physicalOrders]..[i] = order);
+    _loadCounts();
+  }
+
+  Future<void> _refreshOrder(String orderId) async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    try {
+      final order = await OrderService.getById(token: token, orderId: orderId);
+      if (mounted) _orderChanged(order);
+    } catch (_) {
+      if (mounted) await _loadOrders();
+    }
+  }
+
+  Future<void> _loadCounts() async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    try {
+      final counts = await OrderService.counts(token: token);
+      if (mounted) setState(() => _serverCounts = counts);
+    } catch (_) {
+      // Badges fall back to whatever counts were last loaded (or none).
     }
   }
 
@@ -316,6 +355,7 @@ class OrdersScreenState extends State<OrdersScreen> {
         child: OrderDetailView(
           orderId: selectedOrderId,
           onBack: () => setState(() => _selectedOrderId = null),
+          onLoaded: _orderChanged,
         ),
       );
     }
@@ -346,9 +386,9 @@ class OrdersScreenState extends State<OrdersScreen> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  _MainTab(label: 'Desain AI', active: _mainTab == 'ai', onTap: () => _selectMainTab('ai')),
+                  _MainTab(label: 'Produk Print 3D', active: _mainTab == 'physical', onTap: () => _selectMainTab('physical')),
                   const SizedBox(width: 10),
-                  _MainTab(label: 'Produk Jadi', active: _mainTab == 'physical', onTap: () => _selectMainTab('physical')),
+                  _MainTab(label: 'Desain AI', active: _mainTab == 'ai', onTap: () => _selectMainTab('ai')),
                 ],
               ),
               const SizedBox(height: 18),
@@ -491,7 +531,9 @@ class OrdersScreenState extends State<OrdersScreen> {
               else ...[
                 for (final order in _physicalOrders) ...[
                   _PhysicalOrderCard(
+                    key: ValueKey(order.id),
                     order: order,
+                    onRated: () => _refreshOrder(order.id),
                     onTap: () => setState(() => _selectedOrderId = order.id),
                   ),
                   if (order != _physicalOrders.last) const SizedBox(height: 12),
@@ -659,8 +701,9 @@ class _PhysicalEmptyState extends StatelessWidget {
 class _PhysicalOrderCard extends StatelessWidget {
   final PhysicalOrder order;
   final VoidCallback onTap;
+  final VoidCallback onRated;
 
-  const _PhysicalOrderCard({required this.order, required this.onTap});
+  const _PhysicalOrderCard({super.key, required this.order, required this.onTap, required this.onRated});
 
   String _formatDate(DateTime? dt) {
     if (dt == null) return '';
@@ -697,79 +740,88 @@ class _PhysicalOrderCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: AppColors.border),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Product / AI design picture, else the first print file's preview.
-              if (previewUrl == null && order.printFiles.isNotEmpty)
-                PrintFileThumb(printFileId: order.printFiles.first.id, token: context.read<AuthController>().token)
-              else
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: previewUrl != null
-                      ? Image.network(
-                          ApiConfig.assetUrl(previewUrl),
-                          width: 46,
-                          height: 46,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const _PhysicalThumbFallback(),
-                        )
-                      : const _PhysicalThumbFallback(),
-                ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Product / AI design picture, else the first print file's preview.
+                  if (previewUrl == null && order.printFiles.isNotEmpty)
+                    PrintFileThumb(printFileId: order.printFiles.first.id, token: context.read<AuthController>().token)
+                  else
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: previewUrl != null
+                          ? Image.network(
+                              ApiConfig.assetUrl(previewUrl),
+                              width: 46,
+                              height: 46,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const _PhysicalThumbFallback(),
+                            )
+                          : const _PhysicalThumbFallback(),
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            order.titleFor(customerUserId: context.read<AuthController>().user?.id),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                order.titleFor(customerUserId: context.read<AuthController>().user?.id),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                              ),
+                            ),
+                            if (status != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.purple.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  order.statusLabel,
+                                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.purple),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          [if (order.orderNumber != null) order.orderNumber!, _formatDate(order.createdAt)].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          order.awaitingMerchantConfirmation && !order.isPaid
+                              ? 'Menunggu konfirmasi toko'
+                              : order.isPriced
+                                  ? _rupiah(order.payableItemAmount)
+                                  : 'Menunggu konfirmasi harga',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: order.isPriced && !(order.awaitingMerchantConfirmation && !order.isPaid)
+                                ? AppColors.textPrimary
+                                : AppColors.orange,
                           ),
                         ),
-                        if (status != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: AppColors.purple.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              order.statusLabel,
-                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.purple),
-                            ),
-                          ),
                       ],
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      [if (order.orderNumber != null) order.orderNumber!, _formatDate(order.createdAt)].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      order.awaitingMerchantConfirmation && !order.isPaid
-                          ? 'Menunggu konfirmasi toko'
-                          : order.isPriced
-                              ? _rupiah(order.payableItemAmount)
-                              : 'Menunggu konfirmasi harga',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: order.isPriced && !(order.awaitingMerchantConfirmation && !order.isPaid)
-                            ? AppColors.textPrimary
-                            : AppColors.orange,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+              if (OrderActions.hasAny(order)) ...[
+                const SizedBox(height: 10),
+                OrderActions(order: order, onRated: onRated),
+              ],
             ],
           ),
         ),

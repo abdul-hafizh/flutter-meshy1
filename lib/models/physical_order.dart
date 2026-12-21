@@ -87,6 +87,9 @@ class PhysicalOrderItem {
   final AiModel? aiModel;
   final OrderProductInfo? product;
 
+  /// The product's variant that was bought (null = none).
+  final String? variantId;
+
   /// User.Id of whoever generated [aiModel] (its AI job) — used to tell a
   /// customer's own design apart from the placeholder model older custom
   /// orders were saved with. Null when the backend didn't include the job.
@@ -122,6 +125,7 @@ class PhysicalOrderItem {
     this.unitPrice,
     this.aiModel,
     this.product,
+    this.variantId,
     this.aiOwnerUserId,
     this.aiPrompt,
     this.aiJobId,
@@ -144,6 +148,7 @@ class PhysicalOrderItem {
       product: json['Product'] is Map<String, dynamic>
           ? OrderProductInfo.fromJson(json['Product'] as Map<String, dynamic>, variantName: json['VariantName']?.toString())
           : null,
+      variantId: json['VariantId']?.toString(),
       aiOwnerUserId: jobJson?['UserId']?.toString(),
       aiPrompt: jobJson?['Prompt']?.toString(),
       aiJobId: jobJson?['Id']?.toString(),
@@ -725,6 +730,14 @@ class PhysicalOrder {
   ShipmentInfo? get primaryShipment => shipments.isEmpty ? null : shipments.first;
 
   bool get isCompleted => status?.isCompleted == true;
+
+  /// Completed, not rated yet, and the backend would take a rating: a courier
+  /// parcel must have been delivered (see its ratingEligibility).
+  bool get awaitsRating {
+    if (tab != OrderTab.review || !isPaid) return false;
+    final courier = shipments.where((s) => !s.isPickup);
+    return courier.isEmpty || courier.any((s) => s.status.toUpperCase() == 'DELIVERED' || s.deliveredAt != null);
+  }
 
   bool get isCancelled => status?.name.toUpperCase() == 'CANCELLED';
 
