@@ -334,7 +334,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 2),
                 const Text(
-                  'Akumulasi transaksi yang sudah dibayar — menentukan jenis membership & diskon kamu.',
+                  'Akumulasi produk yang sudah dibayar (tidak termasuk token AI) — menentukan jenis membership & diskon kamu.',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
               ],

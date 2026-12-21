@@ -200,13 +200,22 @@ class _OrderLinkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final extraData = attachment.extraData;
     final orderNumber = extraData['orderNumber']?.toString() ?? 'Pesanan';
-    final totalAmount = extraData['totalAmount'];
-    final totalLabel = totalAmount is num ? _rupiah(totalAmount.toInt()) : null;
+    // Same total as the order list; older cards only have totalAmount.
+    final totalAmount = extraData['payableAmount'] ?? extraData['totalAmount'];
+    final totalLabel = totalAmount is num && totalAmount > 0 ? _rupiah(totalAmount.toInt()) : null;
+    // Only on cards sent by newer app versions.
+    final statusLabel = extraData['statusLabel']?.toString();
+    final items = (extraData['items'] is List ? extraData['items'] as List : const []).whereType<Map>().toList();
+    final itemCount = extraData['itemCount'] is num ? (extraData['itemCount'] as num).toInt() : items.length;
+    final date = DateTime.tryParse(extraData['orderDate']?.toString() ?? '')?.toLocal();
     // title/thumbnailPath are only on cards sent after they were added —
     // older ORDER_LINK messages fall back to the order number + icon.
-    final title = extraData['title']?.toString();
+    // Once it has been through Stream, title is the attachment's own field.
+    final title = attachment.title ?? extraData['title']?.toString();
     final hasTitle = title != null && title.trim().isNotEmpty;
     final thumbnailPath = extraData['thumbnailPath']?.toString();
+    const small = TextStyle(fontSize: 11.5, color: AppColors.textSecondary);
+    String two(int n) => n.toString().padLeft(2, '0');
 
     return Material(
       color: Colors.transparent,
@@ -214,57 +223,89 @@ class _OrderLinkCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () => _open(context),
         child: Container(
-          width: 230,
+          width: 250,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: thumbnailPath != null && thumbnailPath.isNotEmpty
-                      ? Image.network(
-                          ApiConfig.assetUrl(thumbnailPath),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const _OrderIconFallback(),
-                        )
-                      : const _OrderIconFallback(),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      hasTitle ? title : '#$orderNumber',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: thumbnailPath != null && thumbnailPath.isNotEmpty
+                          ? Image.network(
+                              ApiConfig.assetUrl(thumbnailPath),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const _OrderIconFallback(),
+                            )
+                          : const _OrderIconFallback(),
                     ),
-                    if (hasTitle)
-                      Text(
-                        '#$orderNumber',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                      ),
-                    if (totalLabel != null)
-                      Text(
-                        totalLabel,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.orangeDeep),
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          hasTitle ? title : '#$orderNumber',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                        ),
+                        if (hasTitle) Text('#$orderNumber', maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                        if (date != null || statusLabel != null)
+                          Text(
+                            [if (date != null) '${two(date.day)}-${two(date.month)}-${date.year}', ?statusLabel].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: small,
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textFaint),
+                ],
+              ),
+              if (items.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                for (final item in items)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      [
+                        // The name is already above when there's just one.
+                        if (itemCount > 1) '${item['name']}',
+                        if (item['price'] is num)
+                          '${item['quantity']} × ${_rupiah((item['price'] as num).toInt())}'
+                        else
+                          '${item['quantity']} pcs',
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: small,
+                    ),
+                  ),
+                if (itemCount > items.length) Text('+${itemCount - items.length} barang lainnya', style: small),
+              ],
+              if (totalLabel != null) ...[
+                const Divider(height: 14, color: AppColors.border),
+                Row(
+                  children: [
+                    const Expanded(child: Text('Total pesanan', style: small)),
+                    Text(totalLabel, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.orangeDeep)),
                   ],
                 ),
-              ),
-              const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.textFaint),
+              ],
             ],
           ),
         ),

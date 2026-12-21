@@ -48,6 +48,9 @@ class OrdersScreenState extends State<OrdersScreen> {
   int _ordersPage = 1;
   bool _ordersHasMore = false;
   String? _selectedOrderId;
+
+  /// The selected order was opened with "Lacak".
+  bool _showTracking = false;
   // null = every physical order ("Semua"); otherwise only that Shopee-style
   // tab — the backend does the filtering (see OrderService.listMinePaged),
   // so switching tabs re-fetches from page 1 rather than filtering in place.
@@ -356,6 +359,7 @@ class OrdersScreenState extends State<OrdersScreen> {
           orderId: selectedOrderId,
           onBack: () => setState(() => _selectedOrderId = null),
           onLoaded: _orderChanged,
+          showTracking: _showTracking,
         ),
       );
     }
@@ -534,7 +538,14 @@ class OrdersScreenState extends State<OrdersScreen> {
                     key: ValueKey(order.id),
                     order: order,
                     onRated: () => _refreshOrder(order.id),
-                    onTap: () => setState(() => _selectedOrderId = order.id),
+                    onTap: () => setState(() {
+                      _selectedOrderId = order.id;
+                      _showTracking = false;
+                    }),
+                    onTrack: () => setState(() {
+                      _selectedOrderId = order.id;
+                      _showTracking = true;
+                    }),
                   ),
                   if (order != _physicalOrders.last) const SizedBox(height: 12),
                 ],
@@ -702,8 +713,15 @@ class _PhysicalOrderCard extends StatelessWidget {
   final PhysicalOrder order;
   final VoidCallback onTap;
   final VoidCallback onRated;
+  final VoidCallback onTrack;
 
-  const _PhysicalOrderCard({super.key, required this.order, required this.onTap, required this.onRated});
+  const _PhysicalOrderCard({
+    super.key,
+    required this.order,
+    required this.onTap,
+    required this.onRated,
+    required this.onTrack,
+  });
 
   String _formatDate(DateTime? dt) {
     if (dt == null) return '';
@@ -820,7 +838,7 @@ class _PhysicalOrderCard extends StatelessWidget {
               ),
               if (OrderActions.hasAny(order)) ...[
                 const SizedBox(height: 10),
-                OrderActions(order: order, onRated: onRated),
+                OrderActions(order: order, onRated: onRated, onTrack: onTrack),
               ],
             ],
           ),

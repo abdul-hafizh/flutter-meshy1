@@ -8,6 +8,7 @@ import '../services/auth_service.dart' show ApiException;
 import '../services/merchant_service.dart';
 import '../theme/app_theme.dart';
 import 'store_filter.dart';
+import 'store_presence.dart';
 import 'store_status.dart';
 
 /// Full-screen store chooser (the prompt screen, and "Produk Siap Print" on
@@ -182,7 +183,17 @@ class StoreSummaryTile extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? trailing;
 
-  const StoreSummaryTile({super.key, required this.store, this.selected = false, this.onTap, this.trailing});
+  /// "Online" / "Terakhir online …" beside the name (the store's own page).
+  final bool showPresence;
+
+  const StoreSummaryTile({
+    super.key,
+    required this.store,
+    this.selected = false,
+    this.onTap,
+    this.trailing,
+    this.showPresence = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -213,20 +224,20 @@ class StoreSummaryTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    // Wraps: a long name or "Terakhir online …" goes to the next line.
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            store.fullName.isNotEmpty ? store.fullName : 'Toko',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-                          ),
+                        Text(
+                          store.fullName.isNotEmpty ? store.fullName : 'Toko',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
                         ),
-                        if (store.operatingStatus?.isClosed == true) ...[
-                          const SizedBox(width: 6),
-                          StoreStatusBadge(status: store.operatingStatus),
-                        ],
+                        if (showPresence) StorePresenceBadge.of(store, fontSize: 12),
+                        if (store.operatingStatus?.isClosed == true) StoreStatusBadge(status: store.operatingStatus),
                       ],
                     ),
                     const SizedBox(height: 3),

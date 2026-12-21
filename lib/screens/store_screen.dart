@@ -11,7 +11,6 @@ import '../widgets/cart_icon_button.dart';
 import '../widgets/product_card.dart';
 import '../services/merchant_service.dart';
 import '../widgets/store_picker.dart' show StoreSummaryTile;
-import '../widgets/store_presence.dart';
 import '../widgets/store_status.dart';
 import 'chat/open_store_chat.dart';
 import 'product_detail_screen.dart';
@@ -148,14 +147,12 @@ class _StoreScreenState extends State<StoreScreen> {
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
           children: [
-            StoreSummaryTile(store: s, trailing: const SizedBox.shrink()),
+            StoreSummaryTile(store: s, showPresence: true, trailing: const SizedBox.shrink()),
             if (s.address != null && s.address!.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(s.address!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ],
             const SizedBox(height: 8),
-            StorePresenceBadge.of(s),
-            const SizedBox(height: 6),
             StoreStatusLine(status: s.operatingStatus),
             const SizedBox(height: 12),
             SizedBox(

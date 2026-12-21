@@ -731,12 +731,17 @@ class PhysicalOrder {
 
   bool get isCompleted => status?.isCompleted == true;
 
-  /// Completed, not rated yet, and the backend would take a rating: a courier
-  /// parcel must have been delivered (see its ratingEligibility).
+  /// The courier delivered the parcel. Biteship's update also completes the
+  /// order; one marked delivered by hand stays under Dikirim until confirmed.
+  bool get isDelivered =>
+      shipments.any((s) => !s.isPickup && (s.status.toUpperCase() == 'DELIVERED' || s.deliveredAt != null));
+
+  /// Not rated yet, and the backend would take a rating: a courier parcel must
+  /// have been delivered, a store pickup collected (see its ratingEligibility).
   bool get awaitsRating {
-    if (tab != OrderTab.review || !isPaid) return false;
-    final courier = shipments.where((s) => !s.isPickup);
-    return courier.isEmpty || courier.any((s) => s.status.toUpperCase() == 'DELIVERED' || s.deliveredAt != null);
+    if (!isPaid || rating != null) return false;
+    if (tab == OrderTab.shipped) return isDelivered;
+    return tab == OrderTab.review && (isDelivered || shipments.every((s) => s.isPickup));
   }
 
   bool get isCancelled => status?.name.toUpperCase() == 'CANCELLED';

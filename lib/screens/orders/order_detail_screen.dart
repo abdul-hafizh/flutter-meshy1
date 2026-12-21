@@ -40,7 +40,10 @@ class OrderDetailView extends StatefulWidget {
   /// (rated, received, cancelled here).
   final ValueChanged<PhysicalOrder>? onLoaded;
 
-  const OrderDetailView({super.key, required this.orderId, required this.onBack, this.onLoaded});
+  /// Opened with "Lacak": the shipment comes first, its tracking already loaded.
+  final bool showTracking;
+
+  const OrderDetailView({super.key, required this.orderId, required this.onBack, this.onLoaded, this.showTracking = false});
 
   @override
   State<OrderDetailView> createState() => _OrderDetailViewState();
@@ -332,6 +335,10 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                               ],
                             ),
                             const SizedBox(height: 16),
+                            if (widget.showTracking) ...[
+                              ShipmentCard(shipment: order.primaryShipment, autoTrack: true),
+                              const SizedBox(height: 16),
+                            ],
                             _ModelPreview(item: order.primaryItem),
                             if (order.primaryItem?.colorTypeLabel != null) ...[
                               const SizedBox(height: 10),
@@ -379,7 +386,7 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                               const SizedBox(height: 14),
                               _MerchantSummaryCard(merchant: order.merchant!),
                             ],
-                            if (OrderActions.hasAny(order, inDetail: true)) ...[
+                            if (OrderActions.hasAny(order)) ...[
                               const SizedBox(height: 10),
                               OrderActions(order: order, inDetail: true),
                             ],
@@ -400,6 +407,7 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                             const SizedBox(height: 18),
                             _ActionArea(
                               order: order,
+                              showShipment: !widget.showTracking,
                               onCheckout: _openCheckout,
                               selectedRating: _selectedRating,
                               ratingCommentController: _ratingCommentController,
@@ -1195,6 +1203,9 @@ class _ShipmentCardState extends State<ShipmentCard> {
 
 class _ActionArea extends StatelessWidget {
   final PhysicalOrder order;
+
+  /// False when the shipment is already at the top of the page.
+  final bool showShipment;
   final VoidCallback onCheckout;
   final int selectedRating;
   final TextEditingController ratingCommentController;
@@ -1209,6 +1220,7 @@ class _ActionArea extends StatelessWidget {
 
   const _ActionArea({
     required this.order,
+    required this.showShipment,
     required this.onCheckout,
     required this.selectedRating,
     required this.ratingCommentController,
@@ -1377,7 +1389,7 @@ class _ActionArea extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ShipmentCard(shipment: shipment),
+        if (showShipment) ShipmentCard(shipment: shipment),
         // Service charge paid to Petope (PPN included) — also on the invoice.
         if (order.serviceChargeAmount > 0) ...[
           const SizedBox(height: 10),

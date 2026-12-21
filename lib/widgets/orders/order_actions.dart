@@ -6,7 +6,6 @@ import '../../providers/auth_controller.dart';
 import '../../providers/cart_controller.dart';
 import '../../screens/cart/cart_screen.dart';
 import '../../screens/chat/open_store_chat.dart';
-import '../../screens/orders/order_detail_screen.dart' show ShipmentCard;
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/cart_service.dart';
 import '../../services/order_service.dart';
@@ -14,9 +13,9 @@ import '../../theme/app_theme.dart';
 import '../design_cart_sheet.dart';
 import '../gradient_button.dart';
 
-/// The buttons that go with an order's status: Dikemas → "Hubungi Penjual",
-/// Dikirim → "Lacak", Selesai → "Beli Lagi" and (until rated) "Nilai".
-/// Nothing for the other statuses.
+/// An order's buttons: "Chat Penjual" always (its card goes along into the
+/// chat), plus "Lacak" while the parcel is on its way, and once it arrived
+/// "Beli Lagi" and (until rated) "Nilai".
 class OrderActions extends StatefulWidget {
   final PhysicalOrder order;
 
@@ -26,15 +25,23 @@ class OrderActions extends StatefulWidget {
   /// The order was rated.
   final VoidCallback? onRated;
 
-  const OrderActions({super.key, required this.order, this.inDetail = false, this.onRated});
+  /// "Lacak": opens the order's page with the tracking on top.
+  final VoidCallback? onTrack;
+
+  const OrderActions({super.key, required this.order, this.inDetail = false, this.onRated, this.onTrack});
 
   /// Whether there is any button to show.
-  static bool hasAny(PhysicalOrder order, {bool inDetail = false}) => switch (order.tab) {
-        OrderTab.packing => _merchantId(order) != null,
-        OrderTab.shipped => !inDetail && order.primaryShipment != null,
-        OrderTab.completed || OrderTab.review => true,
-        _ => false,
-      };
+  static bool hasAny(PhysicalOrder order) => _merchantId(order) != null || _finished(order) || _trackable(order);
+
+  /// The customer has the goods: completed, or delivered and not confirmed yet.
+  static bool _finished(PhysicalOrder order) =>
+      order.tab == OrderTab.completed ||
+      order.tab == OrderTab.review ||
+      (order.tab == OrderTab.shipped && order.isDelivered);
+
+  /// The parcel is with the courier and hasn't arrived.
+  static bool _trackable(PhysicalOrder order) =>
+      order.tab == OrderTab.shipped && order.primaryShipment != null && !order.isDelivered;
 
   static String? _merchantId(PhysicalOrder order) {
     final id = order.merchant?.id;
@@ -64,21 +71,7 @@ class _OrderActionsState extends State<OrderActions> {
     }
   }
 
-  Future<void> _chat() => openStoreChat(context, OrderActions._merchantId(_order)!);
-
-  Future<void> _track() => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        backgroundColor: AppColors.background,
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
-        builder: (_) => SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: SizedBox(width: double.infinity, child: ShipmentCard(shipment: _order.primaryShipment, autoTrack: true)),
-          ),
-        ),
-      );
+  Future<void> _chat() => openStoreChat(context, OrderActions._merchantId(_order)!, order: _order);
 
   Future<void> _rate() async {
     final rated = await showModalBottomSheet<bool>(
@@ -180,7 +173,7 @@ class _OrderActionsState extends State<OrderActions> {
 
   @override
   Widget build(BuildContext context) {
-    if (!OrderActions.hasAny(_order, inDetail: widget.inDetail)) return const SizedBox.shrink();
+    if (!OrderActions.hasAny(_order)) return const SizedBox.shrink();
     return Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -188,14 +181,13 @@ class _OrderActionsState extends State<OrderActions> {
       runSpacing: 6,
       children: [
         if (_busy) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-        ...switch (_order.tab) {
-          OrderTab.packing => [_button('Hubungi Penjual', Icons.chat_bubble_outline_rounded, _chat)],
-          OrderTab.shipped => [_button('Lacak', Icons.local_shipping_outlined, _track)],
-          _ => [
-              if (!widget.inDetail && _order.awaitsRating) _button('Nilai', Icons.star_border_rounded, _rate),
-              _button('Beli Lagi', Icons.shopping_bag_outlined, _buyAgain, filled: true),
-            ],
-        },
+        if (OrderActions._merchantId(_order) != null) _button('Chat Penjual', Icons.chat_bubble_outline_rounded, _chat),
+        if (widget.onTrack != null && OrderActions._trackable(_order))
+          _button('Lacak', Icons.local_shipping_outlined, () async => widget.onTrack!(), filled: true),
+        if (OrderActions._finished(_order)) ...[
+          if (!widget.inDetail && _order.awaitsRating) _button('Nilai', Icons.star_border_rounded, _rate),
+          _button('Beli Lagi', Icons.shopping_bag_outlined, _buyAgain, filled: true),
+        ],
       ],
     );
   }
