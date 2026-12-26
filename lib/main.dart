@@ -7,6 +7,7 @@ import 'providers/cart_controller.dart';
 import 'providers/chat_controller.dart';
 import 'screens/auth/auth_gate.dart';
 import 'services/api_config.dart';
+import 'services/push_service.dart';
 import 'services/shared_file_service.dart';
 import 'services/tax_config.dart';
 import 'theme/app_theme.dart';
@@ -22,6 +23,8 @@ void main() async {
   await TaxConfig.init();
   // "Bagikan ke Petope": files shared from other apps (handled once signed in, in MainShell).
   SharedFileService.start();
+  // Push notifications (order / delivery updates while the app is closed).
+  await PushService.init();
   runApp(const SnapyApp());
 }
 

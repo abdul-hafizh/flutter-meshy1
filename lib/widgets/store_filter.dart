@@ -6,6 +6,10 @@ import '../theme/app_theme.dart';
 /// Stores shown at first, and added each time the list is scrolled to its end.
 const kStorePageSize = 10;
 
+/// How long the loading spinner shows before the next [kStorePageSize] stores
+/// appear (the list is already loaded; this keeps "10, loading, 10 more" visible).
+const kStorePageDelay = Duration(milliseconds: 700);
+
 enum StoreSort {
   nearest('Terdekat'),
   rating('Rating Tertinggi'),

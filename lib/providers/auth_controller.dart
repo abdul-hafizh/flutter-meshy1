@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import 'package:google_sign_in/google_sign_in.dart' show GoogleSignInException;
 
 import '../services/google_auth_service.dart';
+import '../services/push_service.dart';
 import '../services/session_store.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated }
@@ -257,6 +258,8 @@ class AuthController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> logout() async {
+    // This phone stops getting the account's push notifications.
+    unawaited(PushService.unregister(token));
     await SessionStore.clear();
     try {
       await GoogleAuthService.signOut();

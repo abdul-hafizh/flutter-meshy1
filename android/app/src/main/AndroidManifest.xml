@@ -8,12 +8,24 @@
     <!-- Google Play Billing (AI token purchases). The in_app_purchase plugin
          also merges this in; declared here so it never silently drops out. -->
     <uses-permission android:name="com.android.vending.BILLING"/>
+    <!-- Push notifications (Android 13+ asks the user; see PushService). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Petope"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="false">
+        <!-- Push notifications shown by Android while the app is closed (Firebase). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="petope_default"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "878869012139",
+    "project_id": "petope-bbdc0",
+    "storage_bucket": "petope-bbdc0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:878869012139:android:04690b56bed8ea501461ee",
+        "android_client_info": {
+          "package_name": "com.petope.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBWz8lam5sNM9eD04wOwaYiZG4m7RkT2uU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

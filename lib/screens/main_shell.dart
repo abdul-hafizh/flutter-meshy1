@@ -9,6 +9,7 @@ import '../providers/active_address_controller.dart';
 import '../providers/cart_controller.dart';
 import '../services/play_billing_service.dart';
 import '../services/print_file_service.dart';
+import '../services/push_service.dart';
 import '../services/shared_file_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_bottom_nav.dart';
@@ -51,11 +52,28 @@ class _MainShellState extends State<MainShell> {
     // "Bagikan ke Petope": a file shared before or after signing in.
     SharedFileService.pending.addListener(_onSharedFile);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onSharedFile());
+    // Push notifications: this phone's token to the backend; a tapped one opens its order.
+    PushService.register(context.read<AuthController>().token);
+    PushService.pendingOrderId.addListener(_onPushOrder);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onPushOrder());
+  }
+
+  /// A tapped push notification about an order: the Pesanan tab with that order open.
+  Future<void> _onPushOrder() async {
+    final orderId = PushService.pendingOrderId.value;
+    if (orderId == null || !mounted) return;
+    PushService.pendingOrderId.value = null;
+    // Back to the shell if another page (e.g. a store) is open on top.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _goTo(3);
+    await WidgetsBinding.instance.endOfFrame;
+    _ordersKey.currentState?.openOrder(orderId);
   }
 
   @override
   void dispose() {
     SharedFileService.pending.removeListener(_onSharedFile);
+    PushService.pendingOrderId.removeListener(_onPushOrder);
     super.dispose();
   }
 

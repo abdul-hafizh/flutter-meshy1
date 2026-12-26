@@ -125,6 +125,15 @@ class OrdersScreenState extends State<OrdersScreen> {
   /// alive instead of rebuilding it.
   /// System back while an order / AI-job detail is open closes the detail
   /// (back to the list) instead of leaving the tab. Returns true if handled.
+  /// Opens one order's detail (a tapped push notification).
+  void openOrder(String orderId) {
+    setState(() {
+      _mainTab = 'physical';
+      _selectedOrderId = orderId;
+      _showTracking = false;
+    });
+  }
+
   bool handleBack() {
     if (_mainTab == 'ai' && _selectedJobId != null) {
       setState(() {

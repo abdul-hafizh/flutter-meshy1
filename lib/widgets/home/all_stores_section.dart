@@ -14,8 +14,8 @@ import '../store_picker.dart';
 
 /// "Semua Toko" at the bottom of the home screen — every store, whatever its
 /// distance, closest to the active delivery address first. The backend sends
-/// the whole list at once; [AllStoresSectionState.showMore] reveals it a page
-/// at a time as the page is scrolled (like the Market).
+/// the whole list at once; [AllStoresSectionState.showMore] reveals it 10 at a
+/// time as the page is scrolled, after a short loading spinner.
 class AllStoresSection extends StatefulWidget {
   const AllStoresSection({super.key});
 
@@ -37,6 +37,11 @@ class AllStoresSectionState extends State<AllStoresSection> {
   List<NearbyMerchant> _matches = const [];
   int _visible = kStorePageSize;
 
+  /// The spinner is showing before the next page; bumped when the list resets
+  /// (filter, address) so a page due from before is dropped.
+  bool _loadingMore = false;
+  int _page = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -44,7 +49,7 @@ class AllStoresSectionState extends State<AllStoresSection> {
     final key = address == null ? 'none' : '${address.id}:${address.latitude}:${address.longitude}';
     if (key == _loadedFor) return;
     _loadedFor = key;
-    _visible = kStorePageSize;
+    _resetPages();
     _load(address);
   }
 
@@ -52,15 +57,29 @@ class AllStoresSectionState extends State<AllStoresSection> {
   Future<void> reload() => _load(context.read<ActiveAddressController>().address);
 
   /// Called by the home screen when it is scrolled near the bottom.
-  void showMore() {
-    if (_visible >= _matches.length) return;
-    setState(() => _visible += kStorePageSize);
+  /// Shows the loading spinner for a moment, then the next 10 stores. Ignored while a page is on its way.
+  Future<void> showMore() async {
+    if (_loadingMore || _visible >= _matches.length) return;
+    final page = _page;
+    setState(() => _loadingMore = true);
+    await Future.delayed(kStorePageDelay);
+    if (!mounted || page != _page) return;
+    setState(() {
+      _visible += kStorePageSize;
+      _loadingMore = false;
+    });
+  }
+
+  void _resetPages() {
+    _visible = kStorePageSize;
+    _loadingMore = false;
+    _page++;
   }
 
   void _setFilter(StoreFilter filter) => setState(() {
         _filter = filter;
         _matches = filter.apply(_stores);
-        _visible = kStorePageSize;
+        _resetPages();
       });
 
   Future<void> _load(UserAddress? address) async {

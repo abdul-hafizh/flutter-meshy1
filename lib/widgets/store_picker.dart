@@ -36,6 +36,8 @@ class _StorePickerScreenState extends State<StorePickerScreen> {
   String? _error;
   StoreFilter _filter = const StoreFilter();
   int _visible = kStorePageSize;
+  bool _loadingMore = false;
+  int _page = 0;
   final _scroll = ScrollController();
 
   @override
@@ -78,14 +80,24 @@ class _StorePickerScreenState extends State<StorePickerScreen> {
     setState(() {
       _filter = filter;
       _visible = kStorePageSize;
+      _loadingMore = false;
+      _page++;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  /// The spinner below the last store came into view: the next stores.
-  void _showMore() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _visible += kStorePageSize);
-      });
+  /// The spinner below the last store came into view: the next 10 stores after a moment.
+  Future<void> _showMore() async {
+    if (_loadingMore) return;
+    _loadingMore = true;
+    final page = _page;
+    await Future.delayed(kStorePageDelay);
+    if (!mounted || page != _page) return;
+    setState(() {
+      _visible += kStorePageSize;
+      _loadingMore = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
