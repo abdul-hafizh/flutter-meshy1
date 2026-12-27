@@ -21,7 +21,8 @@ Future<void> _onBackgroundMessage(RemoteMessage message) async {
 /// show even when the app is closed. This phone's token is sent to the backend
 /// after signing in ([register]) and removed on sign-out ([unregister]); the
 /// backend pushes every notification it records for the user. Tapping one
-/// with an order opens that order ([pendingOrderId], handled by MainShell).
+/// with an order opens that order ([pendingOrderId]); a chat message opens
+/// that chat ([pendingChatId]) — both handled by MainShell.
 /// Android only for now.
 ///
 /// Uses FCM registration tokens (getToken / onTokenRefresh / deleteToken),
@@ -46,6 +47,12 @@ class PushService {
 
   /// An order to open, from a tapped notification.
   static final pendingOrderId = ValueNotifier<String?>(null);
+
+  /// A chat to open, from a tapped chat notification.
+  static final pendingChatId = ValueNotifier<String?>(null);
+
+  /// The chat on screen (set by ChatScreen) — its messages aren't shown as notifications.
+  static String? openChatId;
 
   static bool get _supported => !kIsWeb && Platform.isAndroid;
 
@@ -141,6 +148,8 @@ class PushService {
   static Future<void> _showWhileOpen(RemoteMessage message) async {
     final n = message.notification;
     if (n == null) return;
+    final chatId = message.data['channelId']?.toString();
+    if (chatId != null && chatId == openChatId) return;
     await _local.show(
       id: message.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
       title: n.title,
@@ -169,6 +178,11 @@ class PushService {
   }
 
   static void _openData(Map<String, dynamic> data) {
+    final chatId = data['channelId']?.toString() ?? '';
+    if (data['type'] == 'CHAT_MESSAGE' && chatId.isNotEmpty) {
+      pendingChatId.value = chatId;
+      return;
+    }
     final orderId = data['orderId']?.toString() ?? '';
     if (orderId.isNotEmpty) pendingOrderId.value = orderId;
   }

@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
+import '../../models/chat.dart';
 import '../../models/merchant.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/chat_controller.dart';
@@ -12,8 +14,8 @@ import '../../widgets/store_presence.dart';
 import 'chat_screen.dart';
 
 /// Customer's chat inbox, reachable from the chat icon on the home screen
-/// header. Lists every conversation the customer already has with a
-/// merchant, and lets them start a new one via [_NewChatSheet].
+/// header. Lists every conversation the customer already has with a store
+/// (newest first, live), and starts a new one via [_NewChatSheet].
 class ChatListScreen extends StatefulWidget {
   const ChatListScreen({super.key});
 
@@ -22,26 +24,38 @@ class ChatListScreen extends StatefulWidget {
 }
 
 class _ChatListScreenState extends State<ChatListScreen> {
-  StreamChatClient? _client;
-  StreamChannelListController? _listController;
+  static const _page = 30;
+  List<ChatChannel> _channels = [];
   bool _loading = true;
+  bool _hasMore = false;
+  bool _loadingMore = false;
   String? _error;
   bool _openingNewChat = false;
+  StreamSubscription<ChatEvent>? _sub;
+  final _scroll = ScrollController();
+
+  String? get _token => context.read<AuthController>().token;
+  String? get _myId => context.read<AuthController>().user?.id;
 
   @override
   void initState() {
     super.initState();
-    _connect();
+    _sub = context.read<ChatController>().events.listen(_onEvent);
+    _scroll.addListener(() {
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 200) _loadMore();
+    });
+    _load();
   }
 
   @override
   void dispose() {
-    _listController?.dispose();
+    _sub?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _connect() async {
-    final token = context.read<AuthController>().token;
+  Future<void> _load() async {
+    final token = _token;
     if (token == null) {
       setState(() {
         _loading = false;
@@ -50,32 +64,88 @@ class _ChatListScreenState extends State<ChatListScreen> {
       return;
     }
     try {
-      final client = await context.read<ChatController>().ensureConnected(token);
-      final userId = client.state.currentUser!.id;
-      final controller = StreamChannelListController(
-        client: client,
-        filter: Filter.in_('members', [userId]),
-        channelStateSort: const [SortOption.desc('last_message_at')],
-      );
+      final res = await ChatService.listChannels(token: token, limit: _page);
       if (!mounted) return;
       setState(() {
-        _client = client;
-        _listController = controller;
-        _loading = false;
+        _channels = res.channels;
+        _hasMore = res.hasMore;
+        _error = null;
       });
+    } on ApiException catch (e) {
+      if (mounted && _channels.isEmpty) setState(() => _error = e.message);
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = 'Gagal membuka chat. Coba lagi.';
-      });
+      if (mounted && _channels.isEmpty) setState(() => _error = 'Gagal membuka chat. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
+  Future<void> _loadMore() async {
+    final token = _token;
+    if (token == null || !_hasMore || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final res = await ChatService.listChannels(token: token, offset: _channels.length, limit: _page);
+      if (!mounted) return;
+      setState(() {
+        _channels = [..._channels, ...res.channels.where((c) => !_channels.any((x) => x.id == c.id))];
+        _hasMore = res.hasMore;
+      });
+    } catch (_) {
+      // Scrolling again retries.
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  void _patch(String id, ChatChannel Function(ChatChannel c) fn) {
+    setState(() => _channels = [for (final c in _channels) c.id == id ? fn(c) : c]);
+  }
+
+  void _onEvent(ChatEvent e) {
+    if (!mounted) return;
+    switch (e.type) {
+      case 'reconnected':
+        _load();
+      case 'message.new':
+        final id = e.channelId;
+        final index = _channels.indexWhere((c) => c.id == id);
+        if (index < 0) {
+          _load();
+          return;
+        }
+        final m = ChatMessage.fromJson(Map<String, dynamic>.from(e.data['message'] as Map));
+        final updated = _channels[index].copyWith(
+          lastMessage: LastMessagePreview.of(m),
+          lastMessageAt: m.createdAt,
+          unreadCount: (e.data['unreadCount'] as num?)?.toInt(),
+        );
+        setState(() => _channels = [updated, ..._channels.where((c) => c.id != id)]);
+      case 'message.updated':
+        final m = ChatMessage.fromJson(Map<String, dynamic>.from(e.data['message'] as Map));
+        _patch(e.channelId ?? '', (c) => c.lastMessage?.id == m.id ? c.copyWith(lastMessage: LastMessagePreview.of(m)) : c);
+      case 'read':
+        final unread = e.data['unreadCount'];
+        if (unread is num) _patch(e.channelId ?? '', (c) => c.copyWith(unreadCount: unread.toInt()));
+      case 'presence':
+        final userId = e.data['userId']?.toString();
+        final online = e.data['isOnline'] == true;
+        final seen = DateTime.tryParse('${e.data['lastSeenAt']}')?.toLocal();
+        setState(() => _channels = [
+              for (final c in _channels)
+                sameUserId(c.counterpart.id, userId) ? c.copyWith(counterpart: c.counterpart.withPresence(online, seen)) : c,
+            ]);
+    }
+  }
+
+  Future<void> _open(ChatChannel c) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(channelId: c.id, initial: c)));
+    if (mounted) _load();
+  }
+
   Future<void> _startNewChat() async {
-    final client = _client;
-    final token = context.read<AuthController>().token;
-    if (client == null || token == null) return;
+    final token = _token;
+    if (token == null) return;
 
     final merchant = await showModalBottomSheet<Merchant>(
       context: context,
@@ -88,11 +158,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
     setState(() => _openingNewChat = true);
     try {
       final info = await ChatService.createOrGetChannel(token: token, merchantId: merchant.id);
-      final channel = client.channel(info.channelType, id: info.channelId);
       if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ChatScreen(client: client, channel: channel)),
+        MaterialPageRoute(builder: (_) => ChatScreen(channelId: info.channelId, initial: info.channel)),
       );
+      if (mounted) _load();
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -115,40 +185,146 @@ class _ChatListScreenState extends State<ChatListScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
       ),
-      floatingActionButton: _client == null
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _openingNewChat ? null : _startNewChat,
-              icon: _openingNewChat
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.add_comment_rounded),
-              label: const Text('Chat Baru'),
-            ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openingNewChat ? null : _startNewChat,
+        icon: _openingNewChat
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              )
+            : const Icon(Icons.add_comment_rounded),
+        label: const Text('Chat Baru'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? _ErrorState(message: _error!, onRetry: () {
                   setState(() => _loading = true);
-                  _connect();
+                  _load();
                 })
-              : StreamChat(
-                  client: _client!,
-                  child: StreamChannelListView(
-                    controller: _listController!,
-                    emptyBuilder: (context) => const _EmptyChatState(),
-                    onChannelTap: (channel) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ChatScreen(client: _client!, channel: channel),
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: _channels.isEmpty
+                      ? ListView(children: const [SizedBox(height: 120), _EmptyChatState()])
+                      : ListView.separated(
+                          controller: _scroll,
+                          padding: const EdgeInsets.only(bottom: 96),
+                          itemCount: _channels.length + (_hasMore ? 1 : 0),
+                          separatorBuilder: (_, _) => const Divider(height: 1, indent: 76, color: AppColors.border),
+                          itemBuilder: (context, i) {
+                            if (i == _channels.length) {
+                              return const Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))));
+                            }
+                            return _ChannelTile(channel: _channels[i], myId: _myId, onTap: () => _open(_channels[i]));
+                          },
                         ),
-                      );
-                    },
-                  ),
                 ),
+    );
+  }
+}
+
+class _ChannelTile extends StatelessWidget {
+  final ChatChannel channel;
+  final String? myId;
+  final VoidCallback onTap;
+
+  const _ChannelTile({required this.channel, required this.myId, required this.onTap});
+
+  String _time(DateTime? t) {
+    if (t == null) return '';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = today.difference(DateTime(t.year, t.month, t.day)).inDays;
+    String two(int n) => n.toString().padLeft(2, '0');
+    if (diff == 0) return '${two(t.hour)}:${two(t.minute)}';
+    if (diff == 1) return 'Kemarin';
+    return '${two(t.day)}/${two(t.month)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = channel;
+    final unread = c.unreadCount > 0;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        color: AppColors.surface,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Stack(
+              children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: AppColors.surfaceMuted,
+                  backgroundImage: c.counterpart.avatar != null ? NetworkImage(c.counterpart.avatar!) : null,
+                  child: c.counterpart.avatar == null ? const Icon(Icons.storefront_rounded, color: AppColors.purple) : null,
+                ),
+                if (c.counterpart.isOnline)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(color: AppColors.success, shape: BoxShape.circle, border: Border.all(color: AppColors.surface, width: 2)),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          c.counterpart.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14.5, fontWeight: unread ? FontWeight.w800 : FontWeight.w700, color: AppColors.textPrimary),
+                        ),
+                      ),
+                      Text(
+                        _time(c.lastMessageAt),
+                        style: TextStyle(fontSize: 11, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, color: unread ? AppColors.purple : AppColors.textFaint),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          c.lastMessage?.label(myId) ?? storePresenceLabel(c.counterpart.isOnline, c.counterpart.lastSeenAt),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontStyle: c.lastMessage?.deleted == true ? FontStyle.italic : FontStyle.normal,
+                            fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
+                            color: unread ? AppColors.textPrimary : AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (unread)
+                        Container(
+                          margin: const EdgeInsets.only(left: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(color: AppColors.purple, borderRadius: BorderRadius.circular(10)),
+                          child: Text(c.unreadCount > 99 ? '99+' : '${c.unreadCount}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

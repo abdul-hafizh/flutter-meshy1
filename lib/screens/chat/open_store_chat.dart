@@ -3,10 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../models/physical_order.dart';
 import '../../providers/auth_controller.dart';
-import '../../providers/chat_controller.dart';
 import '../../services/auth_service.dart' show ApiException;
 import '../../services/chat_service.dart';
 import '../../services/order_link_service.dart';
+import '../../services/push_service.dart';
 import 'chat_screen.dart';
 
 /// Opens (creating if needed) the customer's chat with a store and shows it.
@@ -21,24 +21,25 @@ Future<void> openStoreChat(BuildContext context, String merchantId, {PhysicalOrd
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   try {
-    final client = await context.read<ChatController>().ensureConnected(token);
     final info = await ChatService.createOrGetChannel(token: token, merchantId: merchantId);
-    final channel = client.channel(info.channelType, id: info.channelId);
     if (order != null) {
       try {
-        if (channel.state == null) await channel.watch();
-        if (!OrderLinkService.recentlyShared(channel, order)) {
-          await OrderLinkService.send(channel, order, customerUserId: userId);
-        }
+        await OrderLinkService.send(token: token, channelId: info.channelId, order: order, customerUserId: userId, skipIfRecent: true);
       } catch (_) {
         // The chat still opens; the customer can type the order number.
         messenger.showSnackBar(const SnackBar(content: Text('Kartu pesanan gagal dikirim ke chat.')));
       }
     }
-    await navigator.push(MaterialPageRoute(builder: (_) => ChatScreen(client: client, channel: channel)));
+    await navigator.push(MaterialPageRoute(builder: (_) => ChatScreen(channelId: info.channelId, initial: info.channel)));
   } on ApiException catch (e) {
     messenger.showSnackBar(SnackBar(content: Text(e.message)));
   } catch (_) {
     messenger.showSnackBar(const SnackBar(content: Text('Gagal membuka chat.')));
   }
+}
+
+/// Opens a chat by id (a tapped chat notification).
+Future<void> openChatById(BuildContext context, String channelId) async {
+  if (PushService.openChatId == channelId) return;
+  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(channelId: channelId)));
 }

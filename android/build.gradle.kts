@@ -19,7 +19,7 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
-// file_picker (pulled in transitively by stream_chat_flutter, needs its
+// file_picker (a direct dependency for chat attachments, needs its
 // >=11.0.0 API) skips self-applying the Kotlin Gradle Plugin whenever AGP is
 // 9+ (this project is on 9.0.1) and instead expects Flutter's built-in
 // Kotlin to compile it. Several *other* transitive plugins still

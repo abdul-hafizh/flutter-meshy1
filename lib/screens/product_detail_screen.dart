@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../models/product.dart';
 import '../providers/auth_controller.dart';
 import '../providers/cart_controller.dart';
-import '../providers/chat_controller.dart';
+import '../models/chat.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/api_config.dart';
 import '../services/cart_service.dart';
@@ -137,38 +136,33 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     if (token == null) return;
     setState(() => _openingChat = true);
     try {
-      final client = await context.read<ChatController>().ensureConnected(token);
       final info = await ChatService.createOrGetChannel(token: token, merchantId: sellerId);
-      final channel = client.channel(info.channelType, id: info.channelId);
-      if (channel.state == null) await channel.watch();
       final product = widget.product;
       // Avoid re-spamming the same product link every time the customer
       // reopens this chat (e.g. just to check for a reply).
-      final alreadyShared = (channel.state?.messages ?? const []).any(
-        (m) => m.attachments.any((a) => a.type == 'PRODUCT_LINK' && a.extraData['productId'] == product.id),
+      final latest = await ChatService.listMessages(token: token, channelId: info.channelId);
+      final alreadyShared = latest.messages.any(
+        (m) => !m.isDeleted && m.attachments.any((a) => a.type == 'PRODUCT_LINK' && sameUserId(a.data['productId']?.toString(), product.id)),
       );
       if (!alreadyShared) {
-        await channel.sendMessage(
-          Message(
-            text: '🔗 Produk: ${product.productName}',
-            attachments: [
-              Attachment(
-                type: 'PRODUCT_LINK',
-                uploadState: const UploadState.success(),
-                extraData: {
-                  'productId': product.id,
-                  'productName': product.productName,
-                  'thumbnailPath': product.thumbnailPath,
-                  'price': product.price,
-                },
-              ),
-            ],
-          ),
+        await ChatService.sendMessage(
+          token: token,
+          channelId: info.channelId,
+          text: '🔗 Produk: ${product.productName}',
+          attachments: [
+            ChatAttachment({
+              'type': 'PRODUCT_LINK',
+              'productId': product.id,
+              'productName': product.productName,
+              'thumbnailPath': product.thumbnailPath,
+              'price': product.price,
+            }),
+          ],
         );
       }
       if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ChatScreen(client: client, channel: channel)),
+        MaterialPageRoute(builder: (_) => ChatScreen(channelId: info.channelId, initial: info.channel)),
       );
     } on ApiException catch (e) {
       if (!mounted) return;

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:provider/provider.dart';
-import 'package:stream_chat_flutter/stream_chat_flutter.dart' show Channel;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/ai_job.dart';
@@ -12,7 +11,6 @@ import '../models/nearby_merchant.dart';
 import '../providers/active_address_controller.dart';
 import '../providers/auth_controller.dart';
 import '../providers/cart_controller.dart';
-import '../providers/chat_controller.dart';
 import '../services/ai_job_service.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/cart_service.dart';
@@ -200,7 +198,6 @@ class _JobDetailViewState extends State<JobDetailView> {
     if (!mounted) return;
     setState(() => _openingChatMerchantId = merchantId);
     try {
-      final client = await context.read<ChatController>().ensureConnected(token);
       final info = await ChatService.createOrGetChannel(
         token: token,
         merchantId: merchantId,
@@ -208,12 +205,11 @@ class _JobDetailViewState extends State<JobDetailView> {
         previewUrl: _detail?.primaryModel?.previewUrl,
         prompt: _detail?.prompt,
       );
-      final channel = client.channel(info.channelType, id: info.channelId);
       final orderId = info.orderId;
-      if (orderId != null) await _shareOrderLink(channel, token, orderId);
+      if (orderId != null) await _shareOrderLink(info.channelId, token, orderId);
       if (!mounted) return;
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ChatScreen(client: client, channel: channel)),
+        MaterialPageRoute(builder: (_) => ChatScreen(channelId: info.channelId, initial: info.channel)),
       );
       if (!mounted) return;
       await _load();
@@ -234,13 +230,11 @@ class _JobDetailViewState extends State<JobDetailView> {
   /// right away which order the customer means instead of searching for it.
   /// Only once per order (reopening the chat via "Chat" doesn't repeat it).
   /// Best-effort — if it fails, the chat still opens.
-  Future<void> _shareOrderLink(Channel channel, String token, String orderId) async {
+  Future<void> _shareOrderLink(String channelId, String token, String orderId) async {
     final customerUserId = context.read<AuthController>().user?.id;
     try {
-      if (channel.state == null) await channel.watch();
-      if (OrderLinkService.alreadyShared(channel, orderId)) return;
       final order = await OrderService.getById(token: token, orderId: orderId);
-      await OrderLinkService.send(channel, order, customerUserId: customerUserId, skipIfAlreadyShared: true);
+      await OrderLinkService.send(token: token, channelId: channelId, order: order, customerUserId: customerUserId, skipIfShared: true);
     } catch (_) {
       // The customer can still send it manually from the chat's order button.
     }

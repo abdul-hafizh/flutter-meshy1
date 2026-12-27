@@ -7,6 +7,7 @@ import '../services/merchant_service.dart';
 import '../providers/auth_controller.dart';
 import '../providers/active_address_controller.dart';
 import '../providers/cart_controller.dart';
+import '../providers/chat_controller.dart';
 import '../services/play_billing_service.dart';
 import '../services/print_file_service.dart';
 import '../services/push_service.dart';
@@ -55,7 +56,22 @@ class _MainShellState extends State<MainShell> {
     // Push notifications: this phone's token to the backend; a tapped one opens its order.
     PushService.register(context.read<AuthController>().token);
     PushService.pendingOrderId.addListener(_onPushOrder);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onPushOrder());
+    PushService.pendingChatId.addListener(_onPushChat);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onPushOrder();
+      _onPushChat();
+    });
+    // Chat realtime (messages, read receipts, online status, unread badge).
+    final token = context.read<AuthController>().token;
+    if (token != null) context.read<ChatController>().start(token);
+  }
+
+  /// A tapped chat notification: that chat, on top of whatever is open.
+  Future<void> _onPushChat() async {
+    final chatId = PushService.pendingChatId.value;
+    if (chatId == null || !mounted) return;
+    PushService.pendingChatId.value = null;
+    await openChatById(context, chatId);
   }
 
   /// A tapped push notification about an order: the Pesanan tab with that order open.
@@ -74,6 +90,7 @@ class _MainShellState extends State<MainShell> {
   void dispose() {
     SharedFileService.pending.removeListener(_onSharedFile);
     PushService.pendingOrderId.removeListener(_onPushOrder);
+    PushService.pendingChatId.removeListener(_onPushChat);
     super.dispose();
   }
 

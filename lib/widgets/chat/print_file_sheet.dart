@@ -4,7 +4,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../../providers/auth_controller.dart';
 import '../../providers/cart_controller.dart';
@@ -427,36 +426,15 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
   }
 }
 
-/// Renders `PRINT_FILE` attachments (a file sent via [showPrintFileSheet]).
-/// The file itself stays on Petope's server; the card shows what was sent.
-class PrintFileAttachmentBuilder extends StreamAttachmentWidgetBuilder {
-  const PrintFileAttachmentBuilder();
+/// A `PRINT_FILE` attachment (a file sent via [showPrintFileSheet]). The
+/// file itself stays on Petope's server; the card shows what was sent.
+class PrintFileCard extends StatelessWidget {
+  final Map<String, dynamic> data;
 
-  @override
-  bool canHandle(Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['PRINT_FILE'];
-    return items != null && items.isNotEmpty;
-  }
-
-  @override
-  Widget? build(BuildContext context, Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['PRINT_FILE']!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final a in items) _PrintFileCard(attachment: a)],
-    );
-  }
-}
-
-class _PrintFileCard extends StatelessWidget {
-  final Attachment attachment;
-
-  const _PrintFileCard({required this.attachment});
+  const PrintFileCard({super.key, required this.data});
 
   @override
   Widget build(BuildContext context) {
-    final data = attachment.extraData;
     final name = data['fileName']?.toString() ?? 'File cetak';
     final size = data['fileSize'] is num ? PrintFileService.sizeLabel((data['fileSize'] as num).toInt()) : null;
     final material = data['materialName']?.toString();

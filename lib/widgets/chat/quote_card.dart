@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../../providers/auth_controller.dart';
 import '../../providers/cart_controller.dart';
@@ -15,39 +14,19 @@ import '../../theme/app_theme.dart';
 import '../checkout/shipping_widgets.dart' show rupiahLabel;
 import '../membership_discount_note.dart';
 
-/// Renders `CUSTOM_QUOTE` attachments — a store's penawaran harga from
-/// Pesanan Custom. The customer agrees (it goes into their cart; the order is
-/// made at checkout) or declines (the store can send a new price).
-class QuoteAttachmentBuilder extends StreamAttachmentWidgetBuilder {
-  const QuoteAttachmentBuilder();
-
-  @override
-  bool canHandle(Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['CUSTOM_QUOTE'];
-    return items != null && items.isNotEmpty;
-  }
-
-  @override
-  Widget? build(BuildContext context, Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['CUSTOM_QUOTE']!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final a in items) _QuoteCard(data: a.extraData)],
-    );
-  }
-}
-
-class _QuoteCard extends StatefulWidget {
+/// A `CUSTOM_QUOTE` attachment — a store's penawaran harga from Pesanan
+/// Custom. The customer agrees (it goes into their cart; the order is made at
+/// checkout) or declines (the store can send a new price).
+class QuoteCard extends StatefulWidget {
   final Map<String, Object?> data;
 
-  const _QuoteCard({required this.data});
+  const QuoteCard({super.key, required this.data});
 
   @override
-  State<_QuoteCard> createState() => _QuoteCardState();
+  State<QuoteCard> createState() => _QuoteCardState();
 }
 
-class _QuoteCardState extends State<_QuoteCard> {
+class _QuoteCardState extends State<QuoteCard> {
   CustomQuote? _live;
   bool _busy = false;
 

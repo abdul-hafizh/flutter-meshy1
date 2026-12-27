@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/product.dart';
 import '../providers/auth_controller.dart';
+import '../providers/chat_controller.dart';
 import '../services/auth_service.dart' show ApiException;
 import '../services/product_service.dart';
 import '../services/promotion_service.dart';
@@ -166,18 +167,47 @@ class HomeScreenState extends State<HomeScreen> {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const ChatListScreen()),
                       ),
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: const BoxDecoration(
-                          gradient: AppColors.brandGradient,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.chat_bubble_outline_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: const BoxDecoration(
+                              gradient: AppColors.brandGradient,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          // Unread chat messages, kept live by ChatController.
+                          Positioned(
+                            right: -4,
+                            top: -4,
+                            child: Selector<ChatController, int>(
+                              selector: (_, c) => c.totalUnread,
+                              builder: (_, unread, _) => unread <= 0
+                                  ? const SizedBox.shrink()
+                                  : Container(
+                                      constraints: const BoxConstraints(minWidth: 18),
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE0453A),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: Colors.white, width: 1.5),
+                                      ),
+                                      child: Text(
+                                        unread > 99 ? '99+' : '$unread',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 10),

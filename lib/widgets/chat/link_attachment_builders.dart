@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:stream_chat_flutter/stream_chat_flutter.dart';
 
 import '../../providers/auth_controller.dart';
 import '../../screens/orders/order_detail_screen.dart';
@@ -22,43 +21,23 @@ String _rupiah(int v) {
   return 'Rp $buf';
 }
 
-/// Renders `PRODUCT_LINK` attachments (sent from [ProductDetailScreen]'s
-/// chat button, or from a merchant sharing one of their products) as a
-/// tappable card that opens [ProductDetailScreen] for that exact product.
-class ProductLinkAttachmentBuilder extends StreamAttachmentWidgetBuilder {
-  const ProductLinkAttachmentBuilder();
+/// A `PRODUCT_LINK` attachment (sent from [ProductDetailScreen]'s chat
+/// button, or by a store sharing one of its products): a tappable card that
+/// opens [ProductDetailScreen] for that exact product.
+class ProductLinkCard extends StatefulWidget {
+  final Map<String, dynamic> data;
+
+  const ProductLinkCard({super.key, required this.data});
 
   @override
-  bool canHandle(Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['PRODUCT_LINK'];
-    return items != null && items.isNotEmpty;
-  }
-
-  @override
-  Widget? build(BuildContext context, Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['PRODUCT_LINK']!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final a in items) _ProductLinkCard(attachment: a)],
-    );
-  }
+  State<ProductLinkCard> createState() => _ProductLinkCardState();
 }
 
-class _ProductLinkCard extends StatefulWidget {
-  final Attachment attachment;
-
-  const _ProductLinkCard({required this.attachment});
-
-  @override
-  State<_ProductLinkCard> createState() => _ProductLinkCardState();
-}
-
-class _ProductLinkCardState extends State<_ProductLinkCard> {
+class _ProductLinkCardState extends State<ProductLinkCard> {
   bool _loading = false;
 
   Future<void> _open() async {
-    final productId = widget.attachment.extraData['productId']?.toString();
+    final productId = widget.data['productId']?.toString();
     if (productId == null || productId.isEmpty) return;
     final token = context.read<AuthController>().token;
     if (token == null) return;
@@ -84,7 +63,7 @@ class _ProductLinkCardState extends State<_ProductLinkCard> {
 
   @override
   Widget build(BuildContext context) {
-    final extraData = widget.attachment.extraData;
+    final extraData = widget.data;
     final name = extraData['productName']?.toString() ?? 'Produk';
     final thumbnailPath = extraData['thumbnailPath']?.toString();
     final price = extraData['price'];
@@ -150,38 +129,17 @@ class _ProductLinkCardState extends State<_ProductLinkCard> {
   }
 }
 
-/// Renders `ORDER_LINK` attachments as a tappable card that opens
-/// [OrderDetailView] (wrapped in its own route) for that exact order —
-/// authorization (customer owns it / merchant is assigned to it) is
-/// enforced server-side by `GET /orders/:id`, surfaced as [OrderDetailView]'s
-/// own error state if it doesn't apply to the viewer.
-class OrderLinkAttachmentBuilder extends StreamAttachmentWidgetBuilder {
-  const OrderLinkAttachmentBuilder();
+/// An `ORDER_LINK` attachment: a tappable card that opens [OrderDetailView]
+/// (wrapped in its own route) for that exact order — access is checked
+/// server-side by `GET /orders/:id`, shown as [OrderDetailView]'s own error
+/// state if it doesn't apply to the viewer.
+class OrderLinkCard extends StatelessWidget {
+  final Map<String, dynamic> data;
 
-  @override
-  bool canHandle(Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['ORDER_LINK'];
-    return items != null && items.isNotEmpty;
-  }
-
-  @override
-  Widget? build(BuildContext context, Message message, Map<String, List<Attachment>> attachments) {
-    final items = attachments['ORDER_LINK']!;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final a in items) _OrderLinkCard(attachment: a)],
-    );
-  }
-}
-
-class _OrderLinkCard extends StatelessWidget {
-  final Attachment attachment;
-
-  const _OrderLinkCard({required this.attachment});
+  const OrderLinkCard({super.key, required this.data});
 
   void _open(BuildContext context) {
-    final orderId = attachment.extraData['orderId']?.toString();
+    final orderId = data['orderId']?.toString();
     if (orderId == null || orderId.isEmpty) return;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -198,7 +156,7 @@ class _OrderLinkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final extraData = attachment.extraData;
+    final extraData = data;
     final orderNumber = extraData['orderNumber']?.toString() ?? 'Pesanan';
     // Same total as the order list; older cards only have totalAmount.
     final totalAmount = extraData['payableAmount'] ?? extraData['totalAmount'];
@@ -208,10 +166,8 @@ class _OrderLinkCard extends StatelessWidget {
     final items = (extraData['items'] is List ? extraData['items'] as List : const []).whereType<Map>().toList();
     final itemCount = extraData['itemCount'] is num ? (extraData['itemCount'] as num).toInt() : items.length;
     final date = DateTime.tryParse(extraData['orderDate']?.toString() ?? '')?.toLocal();
-    // title/thumbnailPath are only on cards sent after they were added —
-    // older ORDER_LINK messages fall back to the order number + icon.
-    // Once it has been through Stream, title is the attachment's own field.
-    final title = attachment.title ?? extraData['title']?.toString();
+    // Cards without a title fall back to the order number + icon.
+    final title = extraData['title']?.toString();
     final hasTitle = title != null && title.trim().isNotEmpty;
     final thumbnailPath = extraData['thumbnailPath']?.toString();
     const small = TextStyle(fontSize: 11.5, color: AppColors.textSecondary);
