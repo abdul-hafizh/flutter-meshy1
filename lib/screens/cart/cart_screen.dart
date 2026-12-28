@@ -524,8 +524,8 @@ class _CartLineTile extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         design.editServiceFee > 0
-                            ? '+ Jasa edit ${rupiahLabel(TaxConfig.withPpn(design.editServiceFee))}'
-                            : '+ Jasa edit — tarif ditambahkan setelah checkout',
+                            ? '+ Jasa edit ±${rupiahLabel(TaxConfig.withPpn(design.editServiceFee))} · bisa disesuaikan toko'
+                            : '+ Jasa edit — harganya ditentukan toko setelah checkout',
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.orangeDeep),
                       ),
                     ],

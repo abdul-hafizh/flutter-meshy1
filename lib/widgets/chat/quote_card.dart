@@ -8,7 +8,9 @@ import '../../providers/cart_controller.dart';
 import '../../screens/cart/cart_checkout_screen.dart';
 import '../../screens/cart/cart_screen.dart';
 import '../../services/auth_service.dart' show ApiException;
+import '../../models/physical_order.dart' show serviceChargeLabelFor;
 import '../../services/location_gate.dart';
+import '../../services/tax_config.dart' show PpnInclusive;
 import '../../services/custom_quote_service.dart';
 import '../../theme/app_theme.dart';
 import '../checkout/shipping_widgets.dart' show rupiahLabel;
@@ -135,6 +137,8 @@ class _QuoteCardState extends State<QuoteCard> {
     final d = widget.data;
     final files = (d['fileNames'] as List<dynamic>? ?? []).map((e) => e.toString()).toList();
     final editFee = _int('editServiceFee');
+    final ppn = PpnInclusive.of(subtotal: _int('itemsAmount') + editFee, discount: _int('discountAmount'), tax: _int('taxAmount'));
+    final itemsShown = ppn.price(_int('itemsAmount'));
     final live = _live;
     final outdated = live != null && live.revision != _revision;
     final status = outdated ? 'OUTDATED' : live?.status;
@@ -176,14 +180,16 @@ class _QuoteCardState extends State<QuoteCard> {
             style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 8),
-          _row('Harga barang', rupiahLabel(_int('itemsAmount'))),
-          if (editFee > 0) _row('Jasa edit', rupiahLabel(editFee)),
+          // Like the checkout: PPN folded into the lines (no PPN row); jasa
+          // edit takes the rounding so the rows add up to the total.
+          _row('Harga barang', rupiahLabel(itemsShown)),
+          if (editFee > 0) _row('Jasa edit', rupiahLabel(ppn.subtotal - itemsShown)),
           if (_int('discountAmount') > 0) ...[
-            _row('Diskon membership', '-${rupiahLabel(_int('discountAmount'))}'),
+            _row('Diskon membership', '-${rupiahLabel(ppn.discount)}'),
             if (editFee > 0) const MembershipDiscountNote(),
           ],
-          if (_int('taxAmount') > 0) _row('PPN', rupiahLabel(_int('taxAmount'))),
-          if (_int('serviceChargeAmount') > 0) _row('Service charge (termasuk PPN)', rupiahLabel(_int('serviceChargeAmount'))),
+          if (_int('serviceChargeAmount') > 0)
+            _row(serviceChargeLabelFor((widget.data['serviceChargePercent'] as num?)?.toDouble() ?? 0), rupiahLabel(_int('serviceChargeAmount'))),
           if (_int('appFeeAmount') > 0) _row('Biaya jasa aplikasi', rupiahLabel(_int('appFeeAmount'))),
           const Divider(height: 14),
           _row('Total', rupiahLabel(_int('payableAmount')), bold: true),

@@ -362,28 +362,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _delete(ChatMessage m) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus pesan?'),
-        content: const Text('Pesan akan dihapus untuk kamu dan toko.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Hapus', style: TextStyle(color: Color(0xFFE0453A)))),
-        ],
-      ),
-    );
-    final token = _token;
-    if (ok != true || token == null) return;
-    try {
-      final updated = await ChatService.deleteMessage(token: token, messageId: m.id);
-      if (mounted) setState(() => _messages = [for (final x in _messages) x.id == updated.id ? updated : x]);
-    } on ApiException catch (e) {
-      _toast(e.message);
-    }
-  }
-
   void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
@@ -495,14 +473,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ListTile(leading: const Icon(Icons.reply_rounded), title: const Text('Balas'), onTap: () => Navigator.of(ctx).pop('reply')),
             if (m.text.isNotEmpty)
               ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('Salin teks'), onTap: () => Navigator.of(ctx).pop('copy')),
-            if (mine && !m.hasServerCard) ...[
+            if (mine && !m.hasServerCard)
               ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Edit'), onTap: () => Navigator.of(ctx).pop('edit')),
-              ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE0453A)),
-                title: const Text('Hapus', style: TextStyle(color: Color(0xFFE0453A))),
-                onTap: () => Navigator.of(ctx).pop('delete'),
-              ),
-            ],
           ],
         ),
       ),
@@ -526,8 +498,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           _uploads.clear();
         });
         _focus.requestFocus();
-      case 'delete':
-        await _delete(m);
     }
   }
 

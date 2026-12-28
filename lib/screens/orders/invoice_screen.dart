@@ -12,11 +12,18 @@ import '../../services/invoice_service.dart';
 import '../../theme/app_theme.dart';
 
 /// Preview of an order's invoice PDF (pinch to zoom), with "Simpan" (pick
-/// where on the phone) and "Bagikan" (share sheet).
+/// where on the phone) and "Bagikan" (share sheet). Also shows other PDFs of
+/// the order (the resi retur label) through [loader] and [title].
 class InvoiceScreen extends StatefulWidget {
   final String orderId;
 
-  const InvoiceScreen({super.key, required this.orderId});
+  /// Screen title, and the document's name in its messages ("Invoice").
+  final String title;
+
+  /// Loads the PDF; the order's invoice when null.
+  final Future<InvoiceFile> Function(String token)? loader;
+
+  const InvoiceScreen({super.key, required this.orderId, this.title = 'Invoice', this.loader});
 
   @override
   State<InvoiceScreen> createState() => _InvoiceScreenState();
@@ -45,7 +52,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
       _error = null;
     });
     try {
-      final file = await InvoiceService.download(token: token, orderId: widget.orderId);
+      final file = await (widget.loader?.call(token) ?? InvoiceService.download(token: token, orderId: widget.orderId));
       if (!mounted) return;
       // Can be saved and shared even if this phone can't draw the preview.
       setState(() => _file = file);
@@ -58,11 +65,13 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = _file == null ? 'Gagal memuat invoice.' : null);
+      if (mounted) setState(() => _error = _file == null ? 'Gagal memuat $_name.' : null);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
+
+  String get _name => widget.title.toLowerCase();
 
   Future<void> _run(Future<void> Function(InvoiceFile file) action, String failure) async {
     final file = _file;
@@ -84,11 +93,11 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
           fileName: file.fileName,
           bytes: file.bytes,
           mimeType: 'application/pdf',
-          dialogTitle: 'Simpan Invoice',
+          dialogTitle: 'Simpan ${widget.title}',
         );
         // null: the customer closed the dialog.
-        if (saved != null) messenger.showSnackBar(const SnackBar(content: Text('Invoice tersimpan.')));
-      }, 'Gagal menyimpan invoice. Coba lagi.');
+        if (saved != null) messenger.showSnackBar(SnackBar(content: Text('${widget.title} tersimpan.')));
+      }, 'Gagal menyimpan $_name. Coba lagi.');
 
   /// [button]: the share button's own context, for its place on screen (iPad).
   Future<void> _share(BuildContext button) {
@@ -101,7 +110,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
         subject: file.fileName,
         sharePositionOrigin: origin,
       )),
-      'Gagal membagikan invoice. Coba lagi.',
+      'Gagal membagikan $_name. Coba lagi.',
     );
   }
 
@@ -124,7 +133,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
   Widget _preview() {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) return _message(_error!, onRetry: _load);
-    if (_pages.isEmpty) return _message('Pratinjau tidak bisa ditampilkan di HP ini. Invoice tetap bisa disimpan atau dibagikan.');
+    if (_pages.isEmpty) return _message('Pratinjau tidak bisa ditampilkan di HP ini. ${widget.title} tetap bisa disimpan atau dibagikan.');
     return LayoutBuilder(
       builder: (context, box) => InteractiveViewer(
         // Taller than the screen: dragging scrolls, pinching zooms.
@@ -159,7 +168,7 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
     final ready = _file != null && !_busy;
     return Scaffold(
       backgroundColor: AppColors.surfaceMuted,
-      appBar: AppBar(title: const Text('Invoice'), backgroundColor: AppColors.background, surfaceTintColor: Colors.transparent),
+      appBar: AppBar(title: Text(widget.title), backgroundColor: AppColors.background, surfaceTintColor: Colors.transparent),
       body: _preview(),
       bottomNavigationBar: Material(
         color: AppColors.surface,

@@ -285,7 +285,7 @@ class CartCheckoutGroup {
   final int taxAmount;
   final int appFeeAmount;
 
-  /// Service charge (customer → Petope) with its PPN — already in [totalAmount].
+  /// Service charge (customer → seller) with its PPN — already in [totalAmount].
   final int serviceChargeAmount;
   final double serviceChargePercent;
 

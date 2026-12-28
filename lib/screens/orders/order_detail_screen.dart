@@ -259,6 +259,94 @@ class _OrderDetailViewState extends State<OrderDetailView> {
     if (saved == true && mounted) await _load();
   }
 
+  /// "Terbitkan Resi Retur": shows the courier Petope picks and its cost
+  /// (deducted from the refund), then books it (drop off at an agent).
+  Future<void> _bookReturnShipping() async {
+    final r = _order?.returnInfo;
+    final token = _token;
+    if (r == null || token == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator()));
+    ReturnShippingQuote? quote;
+    String? error;
+    try {
+      quote = await OrderReturnService.shippingQuote(token: token, returnId: r.id);
+    } on ApiException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Gagal memuat ongkir retur. Coba lagi.';
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    if (quote == null) {
+      messenger.showSnackBar(SnackBar(content: Text(error ?? 'Gagal memuat ongkir retur.')));
+      return;
+    }
+    final q = quote;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Terbitkan Resi Retur?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _MoneyRow('Kurir', q.courierLabel),
+            if (q.duration != null && q.duration!.isNotEmpty) _MoneyRow('Estimasi', q.duration!),
+            _MoneyRow('Ongkir retur', rupiahLabel(q.shippingCost)),
+            const Divider(height: 16),
+            _MoneyRow('Dibayar', rupiahLabel(q.paidAmount)),
+            _MoneyRow('Ongkir retur (dipotong)', '− ${rupiahLabel(q.shippingCost)}'),
+            _MoneyRow('Dana dikembalikan', rupiahLabel(q.refundAmount)),
+            const SizedBox(height: 10),
+            Text(
+              'Ongkir retur ditanggung pembeli dan dipotong dari dana pengembalian. Setelah resi terbit, kemas barang, '
+              'tempel atau tunjukkan label resinya, lalu antar paket ke agen ${q.courierName} terdekat'
+              '${q.storeName != null ? ' — paket dikirim ke ${q.storeName}' : ''}.',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+            child: const Text('Terbitkan'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator()));
+    String message;
+    try {
+      message = await OrderReturnService.bookShipping(token: token, returnId: r.id);
+    } on ApiException catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = 'Gagal menerbitkan resi retur. Muat ulang pesanan lalu coba lagi.';
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+    await _load();
+  }
+
+  /// The resi retur label (PDF): view, save or share.
+  void _openReturnLabel() {
+    final order = _order;
+    final r = order?.returnInfo;
+    if (order == null || r == null) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => InvoiceScreen(
+        orderId: order.id,
+        title: 'Label Resi Retur',
+        loader: (token) => OrderReturnService.label(token: token, returnId: r.id),
+      ),
+    ));
+  }
+
   String _rupiah(int v) {
     final s = v.toString();
     final buf = StringBuffer();
@@ -422,7 +510,14 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                             ),
                             if (order.returnInfo != null || order.canRequestReturn) ...[
                               const SizedBox(height: 14),
-                              _ReturnSection(order: order, token: _token, onRequest: _openReturnForm, onShipBack: _openShipBack),
+                              _ReturnSection(
+                                order: order,
+                                token: _token,
+                                onRequest: _openReturnForm,
+                                onShipBack: _openShipBack,
+                                onBookShipping: _bookReturnShipping,
+                                onLabel: _openReturnLabel,
+                              ),
                             ],
                             if (order.statusHistories.isNotEmpty) ...[
                               const SizedBox(height: 22),
@@ -547,8 +642,17 @@ class _ReturnSection extends StatelessWidget {
   final String? token;
   final VoidCallback onRequest;
   final VoidCallback onShipBack;
+  final VoidCallback onBookShipping;
+  final VoidCallback onLabel;
 
-  const _ReturnSection({required this.order, required this.token, required this.onRequest, required this.onShipBack});
+  const _ReturnSection({
+    required this.order,
+    required this.token,
+    required this.onRequest,
+    required this.onShipBack,
+    required this.onBookShipping,
+    required this.onLabel,
+  });
 
   static String _date(DateTime d) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -667,9 +771,14 @@ class _ReturnSection extends StatelessWidget {
           ],
           if (r.awaitingShipBack) ...[
             const SizedBox(height: 10),
-            _ShipBackInfo(r: r, onShipBack: onShipBack, date: _date),
+            _ShipBackInfo(r: r, onShipBack: onShipBack, onBookShipping: onBookShipping, onLabel: onLabel, date: _date),
           ],
-          if (r.returnTrackingNumber != null && r.returnTrackingNumber!.isNotEmpty) ...[
+          if (r.returnShipment != null && !r.awaitingShipBack) ...[
+            const SizedBox(height: 8),
+            _ReturnShipmentLine(s: r.returnShipment!, onLabel: onLabel),
+            if (r.itemReceivedAt != null)
+              Text('Diterima toko ${_date(r.itemReceivedAt!)}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ] else if (r.returnShipment == null && r.returnTrackingNumber != null && r.returnTrackingNumber!.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
               'Dikirim balik: ${r.returnCourier ?? '-'} · resi ${r.returnTrackingNumber}'
@@ -682,7 +791,7 @@ class _ReturnSection extends StatelessWidget {
           if (r.refundAmount > 0 && r.status != 'REJECTED') ...[
             const SizedBox(height: 10),
             if (r.deductions.isNotEmpty) ...[
-              _MoneyRow('Dibayar (tanpa ongkir)', rupiahLabel(r.paidAmount)),
+              _MoneyRow(r.deductions.every((d) => d.isReturnShipping) ? 'Dibayar' : 'Dibayar (tanpa ongkir)', rupiahLabel(r.paidAmount)),
               for (final d in r.deductions) _MoneyRow(d.label, '− ${rupiahLabel(d.amount)}'),
               const SizedBox(height: 2),
             ],
@@ -696,7 +805,11 @@ class _ReturnSection extends StatelessWidget {
             ),
             // Returns asked before the full-refund rule still carry their deductions (and no shipping).
             Text(
-              r.deductions.isEmpty ? 'Dana dikembalikan penuh, termasuk ongkos kirim pesanan.' : 'Ongkos kirim pesanan tidak dikembalikan.',
+              r.deductions.isEmpty
+                  ? 'Dana dikembalikan penuh, termasuk ongkos kirim pesanan.'
+                  : r.deductions.every((d) => d.isReturnShipping)
+                      ? 'Ongkos kirim pesanan ikut dikembalikan; ongkir retur dipotong dari dana.'
+                      : 'Ongkos kirim pesanan tidak dikembalikan.',
               style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
             ),
           ],
@@ -1390,7 +1503,7 @@ class _ActionArea extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (showShipment) ShipmentCard(shipment: shipment),
-        // Service charge paid to Petope (PPN included) — also on the invoice.
+        // Service charge paid to the seller (PPN included) — also on the invoice.
         if (order.serviceChargeAmount > 0) ...[
           const SizedBox(height: 10),
           Container(
@@ -1656,18 +1769,57 @@ class _MoneyRow extends StatelessWidget {
   }
 }
 
+/// The resi retur (Biteship) once the parcel is on its way: courier, resi,
+/// status and the label.
+class _ReturnShipmentLine extends StatelessWidget {
+  final ReturnShipmentInfo s;
+  final VoidCallback onLabel;
+
+  const _ReturnShipmentLine({required this.s, required this.onLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Resi retur: ${s.courierLabel}${s.waybillId != null ? ' · ${s.waybillId}' : ''}',
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+        ),
+        Text(
+          '${s.statusLabel} · ongkir ${rupiahLabel(s.shippingCost)} dipotong dari dana',
+          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        if (s.labelAvailable)
+          TextButton.icon(
+            onPressed: onLabel,
+            style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+            icon: const Icon(Icons.receipt_long_outlined, size: 16),
+            label: const Text('Label Resi Retur'),
+          ),
+      ],
+    );
+  }
+}
+
 /// Approved return waiting for the parcel back: the store's address, the
-/// deadline, who pays the shipping, and the "Isi Resi Pengembalian" button.
+/// deadline, who pays the shipping, and either the resi retur issued through
+/// Petope ("Terbitkan Resi Retur", drop off at an agent) or the customer's own
+/// courier ("Isi Resi Pengembalian").
 class _ShipBackInfo extends StatelessWidget {
   final OrderReturnInfo r;
   final VoidCallback onShipBack;
+  final VoidCallback onBookShipping;
+  final VoidCallback onLabel;
   final String Function(DateTime) date;
 
-  const _ShipBackInfo({required this.r, required this.onShipBack, required this.date});
+  const _ShipBackInfo({required this.r, required this.onShipBack, required this.onBookShipping, required this.onLabel, required this.date});
 
   @override
   Widget build(BuildContext context) {
     final a = r.returnAddress;
+    final s = r.returnShipment;
+    final deadline = r.shipBackDeadline != null ? ' sebelum ${date(r.shipBackDeadline!)}' : '';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -1687,21 +1839,80 @@ class _ShipBackInfo extends StatelessWidget {
           ] else
             const Text('Alamat toko belum tersedia — hubungi toko lewat chat.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
           const SizedBox(height: 8),
-          Text(
-            'Kemas barang dengan aman, kirim lewat kurir pilihanmu (ongkir ditanggung pembeli)'
-            '${r.shipBackDeadline != null ? ' sebelum ${date(r.shipBackDeadline!)}' : ''}, lalu isi nomor resinya.',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onShipBack,
-              icon: const Icon(Icons.local_shipping_outlined, size: 18),
-              label: const Text('Isi Resi Pengembalian'),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+          if (s != null) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.courierLabel, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                  if (s.waybillId != null)
+                    SelectableText('Resi: ${s.waybillId}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                  Text('${s.statusLabel} · ongkir ${rupiahLabel(s.shippingCost)} dipotong dari dana',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ],
+              ),
             ),
-          ),
+            const SizedBox(height: 8),
+            Text(
+              s.waybillId != null
+                  ? 'Kemas barang dengan aman, tempel atau tunjukkan label resinya, lalu antar paket ke agen ${s.courierName} terdekat$deadline.'
+                  : 'Nomor resi dari kurir sedang diproses. Muat ulang halaman ini beberapa saat lagi.',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            if (s.labelAvailable) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: onLabel,
+                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  label: const Text('Lihat / Unduh Label Resi'),
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+                ),
+              ),
+            ],
+          ] else ...[
+            Text(
+              r.canBookReturnShipping
+                  ? 'Kirim balik barang$deadline. Tekan "Terbitkan Resi Retur" — kurir dipilih otomatis (termurah), lalu antar paket ke agennya. '
+                      'Ongkir retur ditanggung pembeli dan dipotong dari dana pengembalian.'
+                  : 'Kemas barang dengan aman, kirim lewat kurir pilihanmu (ongkir ditanggung pembeli)$deadline, lalu isi nomor resinya.',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 10),
+            if (r.canBookReturnShipping) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: onBookShipping,
+                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  label: const Text('Terbitkan Resi Retur'),
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+                ),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onShipBack,
+                  icon: const Icon(Icons.edit_note_rounded, size: 18),
+                  label: const Text('Sudah kirim sendiri? Isi Resi'),
+                ),
+              ),
+            ] else
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: onShipBack,
+                  icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                  label: const Text('Isi Resi Pengembalian'),
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+                ),
+              ),
+          ],
         ],
       ),
     );

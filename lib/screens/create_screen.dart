@@ -620,9 +620,11 @@ class CreateScreenState extends State<CreateScreen> {
             required: _editRequired,
             showError: _showEditError,
             description: _editRules.promptFee > 0
-                ? 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Tarif jasa edit '
-                    '${rupiahLabel(TaxConfig.withPpn(_editRules.promptFee))} ditambahkan ke harga pesanan.'
-                : 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Tarif jasa edit ditambahkan ke harga pesanan.',
+                ? 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Tarif patokan jasa edit '
+                    '${rupiahLabel(TaxConfig.withPpn(_editRules.promptFee))} — toko bisa menyesuaikannya saat mengonfirmasi harga, '
+                    'dan kamu melihat totalnya dulu sebelum membayar.'
+                : 'Toko akan merapikan/mengedit model 3D sesuai catatanmu. Harga jasa edit ditentukan toko saat mengonfirmasi harga, '
+                    'dan kamu melihat totalnya dulu sebelum membayar.',
           ),
           if (!_editService) const NoEditDisclaimer(),
                 ],

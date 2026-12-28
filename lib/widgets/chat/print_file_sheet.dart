@@ -392,9 +392,11 @@ class _PrintFileSheetState extends State<_PrintFileSheet> {
                   ? 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit ${rupiahLabel(TaxConfig.withPpn(_editRules.printFileFee))} '
                       'ditambahkan ke harga — kamu bisa langsung checkout dari chat setelah harganya dihitung.'
                   : _editRules.printFileFee > 0
-                      ? 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit '
-                          '${rupiahLabel(TaxConfig.withPpn(_editRules.printFileFee))} ditambahkan ke penawaran harga dari toko.'
-                      : 'Toko akan mengedit file sesuai catatanmu. Tarif jasa edit ditambahkan ke harga pesanan.',
+                      ? 'Toko akan mengedit file sesuai catatanmu. Tarif patokan jasa edit '
+                          '${rupiahLabel(TaxConfig.withPpn(_editRules.printFileFee))} — toko bisa menyesuaikannya di penawaran harga, '
+                          'dan kamu bisa setuju atau menolak.'
+                      : 'Toko akan mengedit file sesuai catatanmu. Harga jasa edit ditentukan toko di penawaran harga, '
+                          'dan kamu bisa setuju atau menolak.',
             ),
             if (!_editService) const NoEditDisclaimer(),
             if (_error != null) ...[
@@ -715,10 +717,11 @@ class _PrintFileEstimateLineState extends State<_PrintFileEstimateLine> {
         : prices.where((p) => '${p['Material']}'.toUpperCase() == widget.material!.toUpperCase()).firstOrNull;
     prices.sort((a, b) => (a['UnitPrice'] as num).compareTo(b['UnitPrice'] as num));
     final qty = widget.quantity < 1 ? 1 : widget.quantity;
+    // PPN included, like every price the customer sees.
     final priceText = chosen != null
-        ? 'Estimasi ${rupiahLabel(((chosen['UnitPrice'] as num) * qty).round())}'
+        ? 'Estimasi ${rupiahLabel(TaxConfig.withPpn(((chosen['UnitPrice'] as num) * qty).round()))}'
         : prices.isNotEmpty
-            ? 'Estimasi mulai ${rupiahLabel(((prices.first['UnitPrice'] as num) * qty).round())} (${prices.first['Material']})'
+            ? 'Estimasi mulai ${rupiahLabel(TaxConfig.withPpn(((prices.first['UnitPrice'] as num) * qty).round()))} (${prices.first['Material']})'
             : null;
     return Padding(
       padding: const EdgeInsets.only(top: 4),

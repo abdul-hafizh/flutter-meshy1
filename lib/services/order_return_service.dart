@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart';
 import '../models/physical_order.dart' show ReturnDeduction;
 import 'api_client.dart';
 import 'api_config.dart';
+import 'invoice_service.dart' show InvoiceFile;
 
 /// What the "Ajukan Pengembalian" form offers (from the backend).
 class ReturnOptions {
@@ -31,6 +32,32 @@ class ReturnPreview {
   final int refundAmount;
 
   const ReturnPreview({required this.paidAmount, required this.deductions, required this.refundAmount});
+}
+
+/// The courier Petope picks for the parcel back (cheapest that takes drop off
+/// at an agent) and what it does to the refund — shown before booking.
+class ReturnShippingQuote {
+  final String courierName;
+  final String? courierServiceName;
+  final String? duration;
+  final int shippingCost;
+  final int paidAmount;
+  final int refundAmount;
+  final String? storeName;
+  final String? storeAddress;
+
+  const ReturnShippingQuote({
+    required this.courierName,
+    this.courierServiceName,
+    this.duration,
+    required this.shippingCost,
+    required this.paidAmount,
+    required this.refundAmount,
+    this.storeName,
+    this.storeAddress,
+  });
+
+  String get courierLabel => [courierName, if (courierServiceName != null && courierServiceName!.isNotEmpty) courierServiceName!].join(' ');
 }
 
 /// A photo picked for a return request.
@@ -86,6 +113,66 @@ class OrderReturnService {
       deductions: ReturnDeduction.listFrom(data['Deductions']),
       refundAmount: money(data['RefundAmount']),
     );
+  }
+
+  static int _money(dynamic v) => double.tryParse('${v ?? ''}')?.round() ?? 0;
+
+  /// Courier and cost of a resi retur, before booking it.
+  static Future<ReturnShippingQuote> shippingQuote({required String token, required String returnId}) async {
+    http.Response res;
+    try {
+      res = await http
+          .get(_uri('/order-returns/$returnId/return-shipping-quote'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw ApiException('Tidak dapat terhubung ke server. Periksa koneksi kamu.');
+    }
+    final data = decodeApiResponse(res, fallbackMessage: 'Gagal memuat ongkir retur.')['data'] as Map<String, dynamic>? ?? {};
+    final dest = data['Destination'] is Map<String, dynamic> ? data['Destination'] as Map<String, dynamic> : const <String, dynamic>{};
+    return ReturnShippingQuote(
+      courierName: data['CourierName']?.toString() ?? '-',
+      courierServiceName: data['CourierServiceName']?.toString(),
+      duration: data['Duration']?.toString(),
+      shippingCost: _money(data['ShippingCost']),
+      paidAmount: _money(data['PaidAmount']),
+      refundAmount: _money(data['RefundAmount']),
+      storeName: dest['Name']?.toString(),
+      storeAddress: dest['Address']?.toString(),
+    );
+  }
+
+  /// Issues the resi retur (Biteship, drop off at an agent) → the backend's message.
+  static Future<String> bookShipping({required String token, required String returnId}) async {
+    http.Response res;
+    try {
+      res = await http
+          .post(_uri('/order-returns/$returnId/book-shipping'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 45));
+    } catch (_) {
+      throw ApiException('Gagal menerbitkan resi retur. Periksa koneksi kamu, lalu muat ulang pesanan sebelum mencoba lagi.');
+    }
+    final decoded = decodeApiResponse(res, fallbackMessage: 'Gagal menerbitkan resi retur.');
+    return decoded['message']?.toString() ?? 'Resi retur diterbitkan';
+  }
+
+  /// The resi retur label (PDF), shown in-app by InvoiceScreen.
+  static Future<InvoiceFile> label({required String token, required String returnId}) async {
+    http.Response res;
+    try {
+      res = await http
+          .get(_uri('/order-returns/$returnId/label'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw ApiException('Tidak dapat terhubung ke server. Periksa koneksi kamu.');
+    }
+    final bytes = res.bodyBytes;
+    final isPdf = bytes.length > 4 && String.fromCharCodes(bytes.take(4)) == '%PDF';
+    if (res.statusCode != 200 || !isPdf) {
+      decodeApiResponse(res, fallbackMessage: 'Gagal memuat label resi retur.');
+      throw ApiException('Gagal memuat label resi retur.');
+    }
+    final name = RegExp(r'filename="([^"/\\]+)"').firstMatch(res.headers['content-disposition'] ?? '')?.group(1);
+    return InvoiceFile(fileName: name ?? 'Resi-Retur-Petope.pdf', bytes: bytes);
   }
 
   /// The customer sent the item back: courier + resi.

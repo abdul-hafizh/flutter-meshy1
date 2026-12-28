@@ -144,11 +144,6 @@ class ChatService {
     return ChatMessage.fromJson(decoded['data'] as Map<String, dynamic>);
   }
 
-  static Future<ChatMessage> deleteMessage({required String token, required String messageId}) async {
-    final decoded = await _send(() => http.delete(_uri('/chat/messages/$messageId'), headers: _headers(token)));
-    return ChatMessage.fromJson(decoded['data'] as Map<String, dynamic>);
-  }
-
   static Future<void> markRead({required String token, required String channelId}) async {
     await _send(() => http.post(_uri('/chat/channels/$channelId/read'), headers: _headers(token)));
   }

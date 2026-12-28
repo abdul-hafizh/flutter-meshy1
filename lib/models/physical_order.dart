@@ -308,15 +308,61 @@ extension OrderTabLabel on OrderTab {
 
 /// One cut from the refund (biaya layanan, pajak, biaya penanganan retur…).
 class ReturnDeduction {
+  /// "RETURN_SHIPPING" for the resi retur's cost; older returns' admin cuts have none.
+  final String? key;
   final String label;
   final int amount;
 
-  const ReturnDeduction({required this.label, required this.amount});
+  const ReturnDeduction({this.key, required this.label, required this.amount});
+
+  bool get isReturnShipping => key == 'RETURN_SHIPPING';
 
   static List<ReturnDeduction> listFrom(dynamic raw) => (raw as List<dynamic>? ?? [])
       .whereType<Map<String, dynamic>>()
-      .map((e) => ReturnDeduction(label: e['Label']?.toString() ?? '-', amount: _money(e['Amount'])))
+      .map((e) => ReturnDeduction(key: e['Key']?.toString(), label: e['Label']?.toString() ?? '-', amount: _money(e['Amount'])))
       .toList();
+}
+
+/// Resi retur issued through Petope (Biteship): the parcel goes to a courier
+/// agent (drop off) and on to the store; its cost is deducted from the refund.
+class ReturnShipmentInfo {
+  final String courierName;
+  final String? courierServiceName;
+  final String? waybillId;
+  final int shippingCost;
+
+  /// PENDING, SHIPPED, IN_TRANSIT, DELIVERED, CANCELLED, RETURNED.
+  final String status;
+  final String statusLabel;
+  final bool labelAvailable;
+  final DateTime? deliveredAt;
+
+  const ReturnShipmentInfo({
+    required this.courierName,
+    this.courierServiceName,
+    this.waybillId,
+    this.shippingCost = 0,
+    this.status = 'PENDING',
+    this.statusLabel = '',
+    this.labelAvailable = false,
+    this.deliveredAt,
+  });
+
+  String get courierLabel => [courierName, if (courierServiceName != null && courierServiceName!.isNotEmpty) courierServiceName!].join(' ');
+
+  static ReturnShipmentInfo? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    return ReturnShipmentInfo(
+      courierName: json['CourierName']?.toString() ?? '-',
+      courierServiceName: json['CourierServiceName']?.toString(),
+      waybillId: json['WaybillId']?.toString(),
+      shippingCost: _money(json['ShippingCost']),
+      status: json['Status']?.toString().toUpperCase() ?? 'PENDING',
+      statusLabel: json['StatusLabel']?.toString() ?? '',
+      labelAvailable: json['LabelAvailable'] == true,
+      deliveredAt: DateTime.tryParse(json['DeliveredAt']?.toString() ?? '')?.toLocal(),
+    );
+  }
 }
 
 int _money(dynamic v) => double.tryParse('${v ?? ''}')?.round() ?? 0;
@@ -368,6 +414,12 @@ class OrderReturnInfo {
   final DateTime? shipBackDeadline;
   final ReturnAddress? returnAddress;
 
+  /// The resi retur issued through Petope, if any.
+  final ReturnShipmentInfo? returnShipment;
+
+  /// "Terbitkan Resi Retur" is offered (approved, nothing sent yet).
+  final bool canBookReturnShipping;
+
   const OrderReturnInfo({
     required this.id,
     required this.status,
@@ -389,6 +441,8 @@ class OrderReturnInfo {
     this.itemReceivedAt,
     this.shipBackDeadline,
     this.returnAddress,
+    this.returnShipment,
+    this.canBookReturnShipping = false,
   });
 
   /// Approved and waiting for the customer's resi.
@@ -420,6 +474,8 @@ class OrderReturnInfo {
         itemReceivedAt: DateTime.tryParse(json['ItemReceivedAt']?.toString() ?? '')?.toLocal(),
         shipBackDeadline: DateTime.tryParse(json['ShipBackDeadline']?.toString() ?? '')?.toLocal(),
         returnAddress: ReturnAddress.fromJson(json['ReturnAddress']),
+        returnShipment: ReturnShipmentInfo.fromJson(json['ReturnShipment']),
+        canBookReturnShipping: json['CanBookReturnShipping'] == true,
       );
 
   String get label =>
@@ -495,7 +551,7 @@ class PhysicalOrder {
   final String? packingName;
   final int packingFeeAmount;
 
-  /// Service charge the customer pays Petope (% of the price after discount),
+  /// Service charge the customer pays the seller (% of the price after discount),
   /// its PPN included — already part of [totalAmount]. 0 = none.
   final int serviceChargeAmount;
   final double serviceChargePercent;
@@ -671,7 +727,7 @@ class PhysicalOrder {
   /// ready-made product) — printed after ordering, so no instant courier.
   bool get isMadeToOrder => items.any((i) => i.product == null);
 
-  /// Jasa edit at the admin's price, summed over the order's items (0 when none / not yet).
+  /// Jasa edit at the price the store confirmed (the admin's benchmark until then), summed over the order's items (0 when none / not yet).
   int get editServiceTotal => items.fold(0, (sum, i) => sum + (i.editServiceFee ?? 0));
 
   /// Title + picture for a list row, covering all three ways an order is

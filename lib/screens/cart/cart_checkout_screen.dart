@@ -715,7 +715,7 @@ class _StoreCheckoutCard extends StatelessWidget {
             _priceRow('Diskon membership', '-${rupiahLabel(ppn.discount)}', valueColor: const Color(0xFF1FAA59)),
             const MembershipDiscountNote(),
           ],
-          // Service charge (to Petope), its PPN included — already in totalAmount.
+          // Service charge (to the seller), its PPN included — already in totalAmount.
           if (group.serviceChargeAmount > 0)
             _priceRow(serviceChargeLabelFor(group.serviceChargePercent), rupiahLabel(group.serviceChargeAmount)),
           _priceRow(
