@@ -323,6 +323,29 @@ class ReturnDeduction {
       .toList();
 }
 
+/// The store's banding (appeal) of a return, decided by Petope's admin:
+/// PENDING, UPHELD (the return stands) or DENIED (the return is refused).
+class ReturnAppealInfo {
+  final String status;
+  final String statusLabel;
+  final String reason;
+  final String? decisionNote;
+
+  const ReturnAppealInfo({required this.status, required this.statusLabel, required this.reason, this.decisionNote});
+
+  bool get pending => status == 'PENDING';
+
+  static ReturnAppealInfo? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    return ReturnAppealInfo(
+      status: json['Status']?.toString().toUpperCase() ?? 'PENDING',
+      statusLabel: json['StatusLabel']?.toString() ?? '',
+      reason: json['Reason']?.toString() ?? '',
+      decisionNote: json['DecisionNote']?.toString(),
+    );
+  }
+}
+
 /// Resi retur issued through Petope (Biteship): the parcel goes to a courier
 /// agent (drop off) and on to the store; its cost is deducted from the refund.
 class ReturnShipmentInfo {
@@ -420,6 +443,9 @@ class OrderReturnInfo {
   /// "Terbitkan Resi Retur" is offered (approved, nothing sent yet).
   final bool canBookReturnShipping;
 
+  /// The store's appeal to Petope's admin, if any.
+  final ReturnAppealInfo? appeal;
+
   const OrderReturnInfo({
     required this.id,
     required this.status,
@@ -443,6 +469,7 @@ class OrderReturnInfo {
     this.returnAddress,
     this.returnShipment,
     this.canBookReturnShipping = false,
+    this.appeal,
   });
 
   /// Approved and waiting for the customer's resi.
@@ -476,6 +503,7 @@ class OrderReturnInfo {
         returnAddress: ReturnAddress.fromJson(json['ReturnAddress']),
         returnShipment: ReturnShipmentInfo.fromJson(json['ReturnShipment']),
         canBookReturnShipping: json['CanBookReturnShipping'] == true,
+        appeal: ReturnAppealInfo.fromJson(json['Appeal']),
       );
 
   String get label =>
@@ -535,6 +563,64 @@ class OrderPrintFile {
   }
 }
 
+/// Batal otomatis: the store has to arrange shipping (cetak resi) before
+/// [deadlineAt], or the order is cancelled and the money comes back 100%.
+class OrderAutoCancelInfo {
+  final DateTime deadlineAt;
+  final String ruleLabel;
+  final bool overdue;
+
+  const OrderAutoCancelInfo({required this.deadlineAt, required this.ruleLabel, this.overdue = false});
+
+  static OrderAutoCancelInfo? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final at = DateTime.tryParse(json['DeadlineAt']?.toString() ?? '')?.toLocal();
+    if (at == null) return null;
+    return OrderAutoCancelInfo(deadlineAt: at, ruleLabel: json['RuleLabel']?.toString() ?? '', overdue: json['Overdue'] == true);
+  }
+}
+
+/// A paid order that was cancelled (batal otomatis, by the store or an admin):
+/// the 100% refund owed to the customer — waiting for DOKU payout for now.
+class OrderRefundInfo {
+  final int amount;
+  final String source;
+  final String sourceLabel;
+  final String? reason;
+  final String status;
+  final String statusLabel;
+  final DateTime? createdAt;
+  final DateTime? refundedAt;
+
+  const OrderRefundInfo({
+    required this.amount,
+    required this.source,
+    required this.sourceLabel,
+    this.reason,
+    required this.status,
+    required this.statusLabel,
+    this.createdAt,
+    this.refundedAt,
+  });
+
+  bool get isRefunded => status == 'REFUNDED';
+
+  static OrderRefundInfo? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    final amount = json['Amount'];
+    return OrderRefundInfo(
+      amount: amount is num ? amount.round() : int.tryParse('$amount') ?? 0,
+      source: json['Source']?.toString() ?? '',
+      sourceLabel: json['SourceLabel']?.toString() ?? 'Dibatalkan',
+      reason: (json['Reason']?.toString() ?? '').isEmpty ? null : json['Reason'].toString(),
+      status: json['Status']?.toString() ?? '',
+      statusLabel: json['StatusLabel']?.toString() ?? '',
+      createdAt: DateTime.tryParse(json['CreatedAt']?.toString() ?? '')?.toLocal(),
+      refundedAt: DateTime.tryParse(json['RefundedAt']?.toString() ?? '')?.toLocal(),
+    );
+  }
+}
+
 class PhysicalOrder {
   final String id;
   final String? orderNumber;
@@ -588,6 +674,12 @@ class PhysicalOrder {
 
   /// Pengembalian on this order (null = none asked).
   final OrderReturnInfo? returnInfo;
+
+  /// Batal otomatis deadline while the store hasn't arranged shipping (null = none).
+  final OrderAutoCancelInfo? autoCancel;
+
+  /// Refund of a paid order that was cancelled (null = none).
+  final OrderRefundInfo? refund;
 
   /// The order detail says "Ajukan Pengembalian" is allowed now (paid, the
   /// parcel has arrived, within the window after completion, not asked before).
@@ -658,6 +750,8 @@ class PhysicalOrder {
     this.printFiles = const [],
     this.autoCompleteAt,
     this.returnInfo,
+    this.autoCancel,
+    this.refund,
     this.canRequestReturn = false,
     this.canRate = false,
     this.canConfirmReceipt = false,
@@ -697,6 +791,8 @@ class PhysicalOrder {
       createdAt: DateTime.tryParse(json['CreatedAt']?.toString() ?? ''),
       autoCompleteAt: DateTime.tryParse(json['AutoCompleteAt']?.toString() ?? '')?.toLocal(),
       returnInfo: json['Return'] is Map<String, dynamic> ? OrderReturnInfo.fromJson(json['Return'] as Map<String, dynamic>) : null,
+      autoCancel: OrderAutoCancelInfo.fromJson(json['AutoCancel']),
+      refund: OrderRefundInfo.fromJson(json['Refund']),
       canRequestReturn: json['CanRequestReturn'] == true,
       canRate: json['CanRate'] == true,
       canConfirmReceipt: json['CanConfirmReceipt'] == true,

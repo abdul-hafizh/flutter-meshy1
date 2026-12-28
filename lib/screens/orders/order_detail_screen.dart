@@ -482,6 +482,14 @@ class _OrderDetailViewState extends State<OrderDetailView> {
                               const SizedBox(height: 12),
                               ClosedStoreNotice(status: order.merchant!.operatingStatus),
                             ],
+                            if (order.autoCancel != null && !order.isCancelled) ...[
+                              const SizedBox(height: 12),
+                              _AutoCancelNotice(info: order.autoCancel!),
+                            ],
+                            if (order.refund != null) ...[
+                              const SizedBox(height: 12),
+                              _CancelRefundCard(refund: order.refund!),
+                            ],
                             if (order.isPaid) ...[
                               const SizedBox(height: 14),
                               OutlinedButton.icon(
@@ -667,6 +675,7 @@ class _ReturnSection extends StatelessWidget {
       };
 
   static String _badge(OrderReturnInfo r) => switch (r.status) {
+        'REQUESTED' when r.appeal?.pending == true => 'Ditinjau Admin',
         'REQUESTED' => 'Menunggu Toko',
         'APPROVED' => r.shippingRequired ? 'Kirim Balik' : 'Disetujui',
         'ITEM_SHIPPED' => 'Dikirim Balik',
@@ -757,6 +766,10 @@ class _ReturnSection extends StatelessWidget {
               ],
             ),
           ],
+          if (r.appeal != null && r.status == 'REQUESTED') ...[
+            const SizedBox(height: 8),
+            _AppealNote(a: r.appeal!),
+          ],
           if (r.merchantNote != null && r.merchantNote!.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text('Tanggapan toko: ${r.merchantNote}', style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
@@ -775,7 +788,7 @@ class _ReturnSection extends StatelessWidget {
           ],
           if (r.returnShipment != null && !r.awaitingShipBack) ...[
             const SizedBox(height: 8),
-            _ReturnShipmentLine(s: r.returnShipment!, onLabel: onLabel),
+            _ReturnShipmentLine(returnId: r.id, s: r.returnShipment!, onLabel: onLabel),
             if (r.itemReceivedAt != null)
               Text('Diterima toko ${_date(r.itemReceivedAt!)}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           ] else if (r.returnShipment == null && r.returnTrackingNumber != null && r.returnTrackingNumber!.isNotEmpty) ...[
@@ -1769,13 +1782,164 @@ class _MoneyRow extends StatelessWidget {
   }
 }
 
+/// The store appealed the return; Petope's admin reviews (and then decides).
+class _AppealNote extends StatelessWidget {
+  final ReturnAppealInfo a;
+
+  const _AppealNote({required this.a});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: AppColors.orangeDeep.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(a.statusLabel, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          const SizedBox(height: 2),
+          Text('Alasan toko: ${a.reason}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          if (a.decisionNote != null && a.decisionNote!.isNotEmpty)
+            Text('Keputusan admin: ${a.decisionNote}', style: const TextStyle(fontSize: 12, color: AppColors.textPrimary)),
+          if (a.pending)
+            const Text(
+              'Admin Petope akan meninjau foto dan keteranganmu, lalu memutuskan. Kamu akan diberi tahu hasilnya.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Lacak Resi Retur": the courier's journey of the parcel back (bottom sheet).
+Future<void> _showReturnTracking(BuildContext context, String returnId) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => _ReturnTrackingSheet(returnId: returnId),
+  );
+}
+
+class _ReturnTrackingSheet extends StatefulWidget {
+  final String returnId;
+
+  const _ReturnTrackingSheet({required this.returnId});
+
+  @override
+  State<_ReturnTrackingSheet> createState() => _ReturnTrackingSheetState();
+}
+
+class _ReturnTrackingSheetState extends State<_ReturnTrackingSheet> {
+  ShipmentTrackingResult? _result;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final token = context.read<AuthController>().token;
+    if (token == null) return;
+    setState(() => _error = null);
+    try {
+      final r = await OrderReturnService.tracking(token: token, returnId: widget.returnId);
+      if (mounted) setState(() => _result = r);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Gagal memuat lacak resi retur.');
+    }
+  }
+
+  String _time(DateTime? dt) {
+    if (dt == null) return '';
+    final t = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(t.day)}-${two(t.month)}-${t.year} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _result;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Lacak Resi Retur', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+              const SizedBox(height: 10),
+              if (_error != null) ...[
+                Text(_error!, style: const TextStyle(fontSize: 12.5, color: Color(0xFFE0453A))),
+                TextButton(onPressed: _load, child: const Text('Coba lagi')),
+              ] else if (r == null)
+                const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
+              else ...[
+                Text('Status: ${r.statusLabel ?? r.status}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                const SizedBox(height: 10),
+                if (r.history.isEmpty)
+                  const Text('Belum ada riwayat perjalanan dari kurir.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary))
+                else
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final e in r.history)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Padding(padding: EdgeInsets.only(top: 4), child: Icon(Icons.circle, size: 7, color: AppColors.purple)),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(e.note, style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary)),
+                                      if (e.updatedAt != null)
+                                        Text(_time(e.updatedAt), style: const TextStyle(fontSize: 11, color: AppColors.textFaint)),
+                                      for (final url in e.images)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 6),
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(10),
+                                            child: Image.network(url, width: 140, height: 170, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The resi retur (Biteship) once the parcel is on its way: courier, resi,
 /// status and the label.
 class _ReturnShipmentLine extends StatelessWidget {
+  final String returnId;
   final ReturnShipmentInfo s;
   final VoidCallback onLabel;
 
-  const _ReturnShipmentLine({required this.s, required this.onLabel});
+  const _ReturnShipmentLine({required this.returnId, required this.s, required this.onLabel});
 
   @override
   Widget build(BuildContext context) {
@@ -1790,13 +1954,24 @@ class _ReturnShipmentLine extends StatelessWidget {
           '${s.statusLabel} · ongkir ${rupiahLabel(s.shippingCost)} dipotong dari dana',
           style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
         ),
-        if (s.labelAvailable)
-          TextButton.icon(
-            onPressed: onLabel,
-            style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
-            icon: const Icon(Icons.receipt_long_outlined, size: 16),
-            label: const Text('Label Resi Retur'),
-          ),
+        Wrap(
+          spacing: 12,
+          children: [
+            TextButton.icon(
+              onPressed: () => _showReturnTracking(context, returnId),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+              icon: const Icon(Icons.location_searching_rounded, size: 16),
+              label: const Text('Lacak Resi Retur'),
+            ),
+            if (s.labelAvailable)
+              TextButton.icon(
+                onPressed: onLabel,
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                label: const Text('Label Resi Retur'),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -1874,6 +2049,15 @@ class _ShipBackInfo extends StatelessWidget {
                 ),
               ),
             ],
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _showReturnTracking(context, r.id),
+                icon: const Icon(Icons.location_searching_rounded, size: 18),
+                label: const Text('Lacak Resi Retur'),
+              ),
+            ),
           ] else ...[
             Text(
               r.canBookReturnShipping
@@ -1998,6 +2182,104 @@ class _ShipBackSheetState extends State<_ShipBackSheet> {
           ],
           const SizedBox(height: 16),
           GradientButton(label: _saving ? 'Menyimpan...' : 'Simpan Resi', icon: Icons.check_rounded, onPressed: _saving ? null : _save),
+        ],
+      ),
+    );
+  }
+}
+
+/// Batal otomatis: the store still has to arrange shipping before the deadline.
+class _AutoCancelNotice extends StatelessWidget {
+  final OrderAutoCancelInfo info;
+  const _AutoCancelNotice({required this.info});
+
+  @override
+  Widget build(BuildContext context) {
+    const orange = Color(0xFFE8833A);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: orange.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: orange.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.timer_off_outlined, size: 18, color: orange),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              info.overdue
+                  ? 'Toko belum mengatur pengiriman sampai batas waktunya. Pesanan ini segera dibatalkan otomatis dan dana kamu dikembalikan 100%.'
+                  : 'Toko harus mengatur pengiriman sebelum ${_autoCompleteDate(info.deadlineAt)}. Jika tidak, pesanan dibatalkan otomatis dan dana kamu dikembalikan 100%.',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A paid order that was cancelled: who cancelled it, why, and the 100% refund.
+class _CancelRefundCard extends StatelessWidget {
+  final OrderRefundInfo refund;
+  const _CancelRefundCard({required this.refund});
+
+  @override
+  Widget build(BuildContext context) {
+    const red = Color(0xFFE0453A);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: red.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: red.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.cancel_outlined, size: 18, color: red),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  refund.sourceLabel,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          if (refund.reason != null) ...[
+            const SizedBox(height: 6),
+            Text('Alasan: ${refund.reason}', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.35)),
+          ],
+          const SizedBox(height: 10),
+          _MoneyRow('Dana dikembalikan (100%)', rupiahLabel(refund.amount)),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Text('Status', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+              const Spacer(),
+              Text(
+                refund.statusLabel,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: refund.isRefunded ? const Color(0xFF2E9E5B) : const Color(0xFFE8833A),
+                ),
+              ),
+            ],
+          ),
+          if (!refund.isRefunded) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Dana sedang diproses untuk dikembalikan ke kamu lewat DOKU.',
+              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.35),
+            ),
+          ],
         ],
       ),
     );

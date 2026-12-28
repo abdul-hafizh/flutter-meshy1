@@ -4,11 +4,13 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_controller.dart';
 import '../../theme/app_theme.dart';
 import '../main_shell.dart';
+import 'customer_agreement_gate.dart';
 import 'login_screen.dart';
 
 /// Decides which screen to show based on the current auth session:
 /// a brand splash while the stored session is being restored, the
-/// login screen when there's no valid session, or the app itself.
+/// login screen when there's no valid session, or the app itself — for a
+/// customer only once they've agreed to the Persetujuan Customer.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -32,7 +34,7 @@ class _AuthGateState extends State<AuthGate> {
       case AuthStatus.unknown:
         return const _SplashView();
       case AuthStatus.authenticated:
-        return const MainShell();
+        return const CustomerAgreementGate(child: MainShell());
       case AuthStatus.unauthenticated:
         return const LoginScreen();
     }

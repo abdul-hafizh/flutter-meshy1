@@ -8,6 +8,8 @@ import '../models/physical_order.dart' show ReturnDeduction;
 import 'api_client.dart';
 import 'api_config.dart';
 import 'invoice_service.dart' show InvoiceFile;
+import 'shipment_tracking_service.dart' show ShipmentTrackingResult;
+import '../models/tracking_event.dart';
 
 /// What the "Ajukan Pengembalian" form offers (from the backend).
 class ReturnOptions {
@@ -153,6 +155,24 @@ class OrderReturnService {
     }
     final decoded = decodeApiResponse(res, fallbackMessage: 'Gagal menerbitkan resi retur.');
     return decoded['message']?.toString() ?? 'Resi retur diterbitkan';
+  }
+
+  /// The resi retur's journey (oldest first), like an order's "Lacak Paket".
+  static Future<ShipmentTrackingResult> tracking({required String token, required String returnId}) async {
+    http.Response res;
+    try {
+      res = await http
+          .get(_uri('/order-returns/$returnId/tracking'), headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 30));
+    } catch (_) {
+      throw ApiException('Tidak dapat terhubung ke server. Periksa koneksi kamu.');
+    }
+    final data = decodeApiResponse(res, fallbackMessage: 'Gagal memuat lacak resi retur.')['data'] as Map<String, dynamic>? ?? {};
+    return ShipmentTrackingResult(
+      status: data['status']?.toString() ?? 'PENDING',
+      statusLabel: data['statusLabel']?.toString(),
+      history: (data['history'] as List<dynamic>? ?? []).whereType<Map<String, dynamic>>().map(TrackingEvent.fromJson).toList(),
+    );
   }
 
   /// The resi retur label (PDF), shown in-app by InvoiceScreen.
